@@ -281,6 +281,38 @@ html.dark .apple-glass {
   animation: welcomeTextRise 0.85s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+@keyframes tourSpotPulse {
+  0% {
+    opacity: 0.75;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.18);
+  }
+}
+
+.tour-spot-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: tourSpotPulse 1.85s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+@keyframes tourCopyIn {
+  0% {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.tour-copy-in {
+  animation: tourCopyIn 0.38s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .factory-halo,
   .factory-halo-outer,
@@ -291,7 +323,9 @@ html.dark .apple-glass {
   .card-reveal,
   .apple-fade-in,
   .apple-sheet-in,
-  .welcome-text-rise {
+  .welcome-text-rise,
+  .tour-spot-pulse,
+  .tour-copy-in {
     animation: none !important;
     transition: none !important;
   }

@@ -10,6 +10,7 @@ import {
   FileText,
   GitCompare,
   GitMerge,
+  HelpCircle,
   History,
   Keyboard,
   Menu,
@@ -53,9 +54,11 @@ interface TopBarProps {
   isHistoricalSnapshot?: boolean;
   integrityErrorCount?: number;
   zenMode?: boolean;
+  forcedMenu?: MenuGroup;
 }
 
-type MenuGroup = 'explore' | 'knowledge' | 'synthesize' | 'mobile' | null;
+export type TopBarMenuGroup = 'explore' | 'knowledge' | 'synthesize' | 'mobile' | null;
+type MenuGroup = TopBarMenuGroup;
 
 export const TopBar: React.FC<TopBarProps> = ({
   onOpenSearch,
@@ -84,14 +87,16 @@ export const TopBar: React.FC<TopBarProps> = ({
   isHistoricalSnapshot,
   integrityErrorCount = 0,
   zenMode = false,
+  forcedMenu = null,
 }) => {
   const { lang, setLang } = useLanguage();
   const [openMenu, setOpenMenu] = useState<MenuGroup>(null);
   const navRef = useRef<HTMLDivElement>(null);
   const mobileRef = useRef<HTMLDivElement>(null);
+  const effectiveMenu: MenuGroup = forcedMenu ?? openMenu;
 
   useEffect(() => {
-    if (!openMenu) return;
+    if (!openMenu || forcedMenu) return;
     const onDocClick = (e: MouseEvent) => {
       const target = e.target as Node;
       const inDesktop = navRef.current?.contains(target);
@@ -107,7 +112,7 @@ export const TopBar: React.FC<TopBarProps> = ({
       window.removeEventListener('mousedown', onDocClick);
       window.removeEventListener('keydown', onKey);
     };
-  }, [openMenu]);
+  }, [openMenu, forcedMenu]);
 
   const launch = (fn: () => void) => {
     setOpenMenu(null);
@@ -204,23 +209,24 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             data-testid="menu-explore-trigger"
-            aria-expanded={openMenu === 'explore'}
+            aria-expanded={effectiveMenu === 'explore'}
             onClick={() => setOpenMenu((m) => (m === 'explore' ? null : 'explore'))}
             className={`flex items-center gap-1 rounded-full px-3.5 py-1.5 text-[12.5px] font-medium transition-all cursor-pointer whitespace-nowrap ${
-              openMenu === 'explore'
+              effectiveMenu === 'explore'
                 ? 'bg-white dark:bg-[#2C2C2E] text-[#1D1D1F] dark:text-white shadow-[0_1px_4px_rgba(0,0,0,0.08)]'
                 : 'text-[#424245] dark:text-[#D1D1D6] hover:text-[#1D1D1F] dark:hover:text-white'
             }`}
           >
             <span>{lang === 'id' ? 'Jelajah' : 'Explore'}</span>
-            <ChevronDown className={`h-3 w-3 opacity-60 transition-transform duration-200 ${openMenu === 'explore' ? 'rotate-180' : ''}`} />
+            <ChevronDown className={`h-3 w-3 opacity-60 transition-transform duration-200 ${effectiveMenu === 'explore' ? 'rotate-180' : ''}`} />
           </button>
-          {openMenu === 'explore' && (
+          {effectiveMenu === 'explore' && (
             <div
               data-testid="menu-explore-dropdown"
               className="absolute left-0 mt-2.5 w-[310px] rounded-2xl apple-glass p-2 shadow-[0_20px_56px_rgba(0,0,0,0.2)] ring-1 ring-black/[0.08] dark:ring-white/[0.12] apple-sheet-in z-50 space-y-1"
             >
               <MenuItem
+                testId="menu-explore-hyperguide"
                 icon={<Route className="h-3.5 w-3.5" />}
                 title={`${lang === 'id' ? 'Panduan' : 'Hyper Guide'} (${activeScenarioCount})`}
                 subtitle={lang === 'id' ? 'Peta masalah operasional lintas divisi' : 'Cross-division problem flow blueprints'}
@@ -228,18 +234,20 @@ export const TopBar: React.FC<TopBarProps> = ({
                 accent
               />
               <MenuItem
+                testId="menu-explore-scenarios"
                 icon={<Play className="h-3.5 w-3.5" />}
                 title={lang === 'id' ? 'Simulasi Skenario' : 'Scenario Lab'}
                 subtitle={lang === 'id' ? 'Uji parameter dan dampak biaya/OEE' : 'Stress-test operational & financial levers'}
                 onClick={onOpenScenarios}
               />
               <MenuItem
+                testId="menu-explore-tour"
                 icon={<Compass className="h-3.5 w-3.5" />}
                 title={lang === 'id' ? 'Tur Interaktif' : 'Guided Tour'}
                 subtitle={lang === 'id' ? 'Langkah cepat memahami graph pabrik' : 'Walkthrough from raw PLC to EBITDA'}
                 onClick={onStartTour}
               />
-              <div className="my-1.5 border-t border-black/[0.07] dark:border-white/[0.1] pt-2 px-2">
+              <div data-testid="menu-explore-storyboards" className="my-1.5 border-t border-black/[0.07] dark:border-white/[0.1] pt-2 px-2">
                 <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#6E6E73] dark:text-[#98989D]">
                   Executive Storyboards
                 </div>
@@ -266,18 +274,18 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             data-testid="menu-knowledge-trigger"
-            aria-expanded={openMenu === 'knowledge'}
+            aria-expanded={effectiveMenu === 'knowledge'}
             onClick={() => setOpenMenu((m) => (m === 'knowledge' ? null : 'knowledge'))}
             className={`flex items-center gap-1 rounded-full px-3.5 py-1.5 text-[12.5px] font-medium transition-all cursor-pointer whitespace-nowrap ${
-              openMenu === 'knowledge'
+              effectiveMenu === 'knowledge'
                 ? 'bg-white dark:bg-[#2C2C2E] text-[#1D1D1F] dark:text-white shadow-[0_1px_4px_rgba(0,0,0,0.08)]'
                 : 'text-[#424245] dark:text-[#D1D1D6] hover:text-[#1D1D1F] dark:hover:text-white'
             }`}
           >
             <span>{lang === 'id' ? 'Referensi' : 'Knowledge'}</span>
-            <ChevronDown className={`h-3 w-3 opacity-60 transition-transform duration-200 ${openMenu === 'knowledge' ? 'rotate-180' : ''}`} />
+            <ChevronDown className={`h-3 w-3 opacity-60 transition-transform duration-200 ${effectiveMenu === 'knowledge' ? 'rotate-180' : ''}`} />
           </button>
-          {openMenu === 'knowledge' && (
+          {effectiveMenu === 'knowledge' && (
             <div
               data-testid="menu-knowledge-dropdown"
               className="absolute left-0 mt-2.5 w-[286px] rounded-2xl apple-glass p-2 shadow-[0_20px_56px_rgba(0,0,0,0.2)] ring-1 ring-black/[0.08] dark:ring-white/[0.12] apple-sheet-in z-50"
@@ -290,24 +298,29 @@ export const TopBar: React.FC<TopBarProps> = ({
                 onClick={onOpenQuiz}
                 accent
               />
-              <MenuItem
-                icon={<BookOpen className="h-3.5 w-3.5" />}
-                title={lang === 'id' ? 'Kamus Variabel' : 'Data Dictionary'}
-                subtitle={lang === 'id' ? 'Definisi unit, tag PLC, dan sumber canonical' : 'Canonical signals, units & lineage'}
-                onClick={onOpenDictionary}
-              />
-              <MenuItem
-                icon={<BookMarked className="h-3.5 w-3.5" />}
-                title={lang === 'id' ? 'Glosarium AMDK' : 'Glossary'}
-                subtitle={lang === 'id' ? 'Istilah teknis pabrik & bisnis' : 'Plain-language industrial terms'}
-                onClick={onOpenGlossary}
-              />
-              <MenuItem
-                icon={<ShieldCheck className={`h-3.5 w-3.5 ${integrityErrorCount > 0 ? 'text-[#DC2626]' : ''}`} />}
-                title="Ontology Audit"
-                subtitle={lang === 'id' ? 'Cek integritas, versi temporal & laporan uji' : 'Integrity checks, snapshots & acceptance'}
-                onClick={onOpenOntology}
-              />
+              <div data-testid="menu-knowledge-refs">
+                <MenuItem
+                  testId="menu-knowledge-dictionary"
+                  icon={<BookOpen className="h-3.5 w-3.5" />}
+                  title={lang === 'id' ? 'Kamus Variabel' : 'Data Dictionary'}
+                  subtitle={lang === 'id' ? 'Definisi unit, tag PLC, dan sumber canonical' : 'Canonical signals, units & lineage'}
+                  onClick={onOpenDictionary}
+                />
+                <MenuItem
+                  testId="menu-knowledge-glossary"
+                  icon={<BookMarked className="h-3.5 w-3.5" />}
+                  title={lang === 'id' ? 'Glosarium AMDK' : 'Glossary'}
+                  subtitle={lang === 'id' ? 'Istilah teknis pabrik & bisnis' : 'Plain-language industrial terms'}
+                  onClick={onOpenGlossary}
+                />
+                <MenuItem
+                  testId="menu-knowledge-audit"
+                  icon={<ShieldCheck className={`h-3.5 w-3.5 ${integrityErrorCount > 0 ? 'text-[#DC2626]' : ''}`} />}
+                  title="Ontology Audit"
+                  subtitle={lang === 'id' ? 'Cek integritas, versi temporal & laporan uji' : 'Integrity checks, snapshots & acceptance'}
+                  onClick={onOpenOntology}
+                />
+              </div>
             </div>
           )}
         </div>
@@ -317,18 +330,18 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             data-testid="menu-synthesize-trigger"
-            aria-expanded={openMenu === 'synthesize'}
+            aria-expanded={effectiveMenu === 'synthesize'}
             onClick={() => setOpenMenu((m) => (m === 'synthesize' ? null : 'synthesize'))}
             className={`flex items-center gap-1 rounded-full px-3.5 py-1.5 text-[12.5px] font-medium transition-all cursor-pointer whitespace-nowrap ${
-              openMenu === 'synthesize'
+              effectiveMenu === 'synthesize'
                 ? 'bg-white dark:bg-[#2C2C2E] text-[#1D1D1F] dark:text-white shadow-[0_1px_4px_rgba(0,0,0,0.08)]'
                 : 'text-[#424245] dark:text-[#D1D1D6] hover:text-[#1D1D1F] dark:hover:text-white'
             }`}
           >
             <span>{lang === 'id' ? 'Sintesis' : 'Synthesize'}</span>
-            <ChevronDown className={`h-3 w-3 opacity-60 transition-transform duration-200 ${openMenu === 'synthesize' ? 'rotate-180' : ''}`} />
+            <ChevronDown className={`h-3 w-3 opacity-60 transition-transform duration-200 ${effectiveMenu === 'synthesize' ? 'rotate-180' : ''}`} />
           </button>
-          {openMenu === 'synthesize' && (
+          {effectiveMenu === 'synthesize' && (
             <div
               data-testid="menu-synthesize-dropdown"
               className="absolute left-0 mt-2.5 w-[304px] rounded-2xl apple-glass p-2 shadow-[0_20px_56px_rgba(0,0,0,0.2)] ring-1 ring-black/[0.08] dark:ring-white/[0.12] apple-sheet-in z-50"
@@ -349,39 +362,46 @@ export const TopBar: React.FC<TopBarProps> = ({
                 onClick={onOpenRipple}
                 danger
               />
-              <MenuItem
-                testId="open-brief-menu-item"
-                icon={<FileText className="h-3.5 w-3.5" />}
-                title={lang === 'id' ? 'Brief Eksekutif (PDF/MD)' : 'Executive Decision Brief'}
-                subtitle={lang === 'id' ? 'Laporan siap cetak untuk rapat direksi' : 'Printable boardroom report & JSON pack'}
-                onClick={onOpenBrief}
-              />
-              <MenuItem
-                testId="open-present-menu-item"
-                icon={<Presentation className="h-3.5 w-3.5" />}
-                title={lang === 'id' ? 'Mode Presentasi Direksi' : 'Boardroom Presentation'}
-                subtitle={lang === 'id' ? 'Slide layar penuh lintas insight utama' : 'Full-screen slide-by-slide executive deck'}
-                onClick={onOpenPresentation}
-              />
+              <div data-testid="menu-synthesize-reports">
+                <MenuItem
+                  testId="open-brief-menu-item"
+                  icon={<FileText className="h-3.5 w-3.5" />}
+                  title={lang === 'id' ? 'Brief Eksekutif (PDF/MD)' : 'Executive Decision Brief'}
+                  subtitle={lang === 'id' ? 'Laporan siap cetak untuk rapat direksi' : 'Printable boardroom report & JSON pack'}
+                  onClick={onOpenBrief}
+                />
+                <MenuItem
+                  testId="open-present-menu-item"
+                  icon={<Presentation className="h-3.5 w-3.5" />}
+                  title={lang === 'id' ? 'Mode Presentasi Direksi' : 'Boardroom Presentation'}
+                  subtitle={lang === 'id' ? 'Slide layar penuh lintas insight utama' : 'Full-screen slide-by-slide executive deck'}
+                  onClick={onOpenPresentation}
+                />
+              </div>
               <div className="my-1 border-t border-black/[0.06] dark:border-white/[0.08]" />
-              <MenuItem
-                icon={<BarChart3 className="h-3.5 w-3.5" />}
-                title={lang === 'id' ? `Grafik Variabel (${selectedVariableCount})` : `Variable Charts (${selectedVariableCount})`}
-                subtitle={lang === 'id' ? 'Korelasi deret waktu antar sensor' : 'Cross-sensor time-series correlations'}
-                onClick={onOpenChartStudio}
-              />
-              <MenuItem
-                icon={<GitMerge className="h-3.5 w-3.5" />}
-                title={lang === 'id' ? 'Lacak Jalur Semantik' : 'Trace Lineage Path'}
-                subtitle={lang === 'id' ? 'Rute terpendek antar zona & KPI' : 'Shortest bridge across factory zones'}
-                onClick={onOpenPathFinder}
-              />
-              <MenuItem
-                icon={<GitCompare className="h-3.5 w-3.5" />}
-                title={lang === 'id' ? 'Bandingkan Entitas' : 'Compare Entities'}
-                subtitle={lang === 'id' ? 'Komparasi spesifikasi & risiko berdampingan' : 'Side-by-side node evidence diff'}
-                onClick={onOpenCompare}
-              />
+              <div data-testid="menu-synthesize-analytics">
+                <MenuItem
+                  testId="menu-synthesize-charts"
+                  icon={<BarChart3 className="h-3.5 w-3.5" />}
+                  title={lang === 'id' ? `Grafik Variabel (${selectedVariableCount})` : `Variable Charts (${selectedVariableCount})`}
+                  subtitle={lang === 'id' ? 'Korelasi deret waktu antar sensor' : 'Cross-sensor time-series correlations'}
+                  onClick={onOpenChartStudio}
+                />
+                <MenuItem
+                  testId="menu-synthesize-path"
+                  icon={<GitMerge className="h-3.5 w-3.5" />}
+                  title={lang === 'id' ? 'Lacak Jalur Semantik' : 'Trace Lineage Path'}
+                  subtitle={lang === 'id' ? 'Rute terpendek antar zona & KPI' : 'Shortest bridge across factory zones'}
+                  onClick={onOpenPathFinder}
+                />
+                <MenuItem
+                  testId="menu-synthesize-compare"
+                  icon={<GitCompare className="h-3.5 w-3.5" />}
+                  title={lang === 'id' ? 'Bandingkan Entitas' : 'Compare Entities'}
+                  subtitle={lang === 'id' ? 'Komparasi spesifikasi & risiko berdampingan' : 'Side-by-side node evidence diff'}
+                  onClick={onOpenCompare}
+                />
+              </div>
             </div>
           )}
         </div>
@@ -391,6 +411,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         {/* Spotlight Search Pill */}
         <button
           type="button"
+          data-testid="topbar-search-btn"
           onClick={() => launch(onOpenSearch)}
           aria-label="Query graph with natural language or entity lookup"
           className="flex items-center gap-2 rounded-full px-3 py-1.5 text-[12.5px] text-[#6E6E73] dark:text-[#AEAEB2] hover:bg-black/[0.045] dark:hover:bg-white/[0.08] hover:text-[#1D1D1F] dark:hover:text-white transition-all cursor-pointer whitespace-nowrap"
@@ -413,61 +434,77 @@ export const TopBar: React.FC<TopBarProps> = ({
           <Search className="h-3.5 w-3.5" />
         </button>
 
-        {/* Dark / Light Mode Toggle */}
-        <button
-          type="button"
-          data-testid="theme-toggle-btn"
-          onClick={onToggleDarkMode}
-          aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
-          title={darkMode ? 'Light mode' : 'Dark mode'}
-          className="flex h-8 w-8 items-center justify-center rounded-full apple-glass ring-1 ring-black/[0.08] dark:ring-white/[0.12] text-[#424245] dark:text-[#FFD60A] hover:ring-black/[0.18] transition-all cursor-pointer"
-        >
-          {darkMode ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
-        </button>
-
-        {/* EN / ID Switch */}
-        <div
-          role="group"
-          aria-label="Language switcher"
-          data-testid="lang-switcher"
-          className="hidden sm:flex items-center rounded-full bg-black/[0.05] dark:bg-white/[0.09] p-0.5"
-        >
+        {/* Utilities Cluster (Theme · EN/ID · Tour · Shortcuts) */}
+        <div data-testid="topbar-utilities-group" className="flex items-center gap-1.5 sm:gap-2">
+          {/* Dark / Light Mode Toggle */}
           <button
             type="button"
-            onClick={() => setLang('en')}
-            aria-pressed={lang === 'en'}
-            className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition-all cursor-pointer ${
-              lang === 'en'
-                ? 'bg-white dark:bg-[#2C2C2E] text-[#1D1D1F] dark:text-white shadow-[0_1px_2px_rgba(0,0,0,0.08)]'
-                : 'text-[#6E6E73] dark:text-[#AEAEB2]'
-            }`}
+            data-testid="theme-toggle-btn"
+            onClick={onToggleDarkMode}
+            aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+            title={darkMode ? 'Light mode' : 'Dark mode'}
+            className="flex h-8 w-8 items-center justify-center rounded-full apple-glass ring-1 ring-black/[0.08] dark:ring-white/[0.12] text-[#424245] dark:text-[#FFD60A] hover:ring-black/[0.18] transition-all cursor-pointer"
           >
-            EN
+            {darkMode ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
           </button>
+
+          {/* EN / ID Switch */}
+          <div
+            role="group"
+            aria-label="Language switcher"
+            data-testid="lang-switcher"
+            className="hidden sm:flex items-center rounded-full bg-black/[0.05] dark:bg-white/[0.09] p-0.5"
+          >
+            <button
+              type="button"
+              onClick={() => setLang('en')}
+              aria-pressed={lang === 'en'}
+              className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition-all cursor-pointer ${
+                lang === 'en'
+                  ? 'bg-white dark:bg-[#2C2C2E] text-[#1D1D1F] dark:text-white shadow-[0_1px_2px_rgba(0,0,0,0.08)]'
+                  : 'text-[#6E6E73] dark:text-[#AEAEB2]'
+              }`}
+            >
+              EN
+            </button>
+            <button
+              type="button"
+              onClick={() => setLang('id')}
+              aria-pressed={lang === 'id'}
+              className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition-all cursor-pointer ${
+                lang === 'id'
+                  ? 'bg-white dark:bg-[#2C2C2E] text-[#1D1D1F] dark:text-white shadow-[0_1px_2px_rgba(0,0,0,0.08)]'
+                  : 'text-[#6E6E73] dark:text-[#AEAEB2]'
+              }`}
+            >
+              ID
+            </button>
+          </div>
+
+          {/* Direct Guide Tour Trigger */}
           <button
             type="button"
-            onClick={() => setLang('id')}
-            aria-pressed={lang === 'id'}
-            className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition-all cursor-pointer ${
-              lang === 'id'
-                ? 'bg-white dark:bg-[#2C2C2E] text-[#1D1D1F] dark:text-white shadow-[0_1px_2px_rgba(0,0,0,0.08)]'
-                : 'text-[#6E6E73] dark:text-[#AEAEB2]'
-            }`}
+            data-testid="topbar-guide-btn"
+            onClick={() => launch(onStartTour)}
+            aria-label="Start interactive guided tour"
+            title={lang === 'id' ? 'Panduan (G)' : 'Guide Tour (G)'}
+            className="hidden sm:flex h-8 w-8 items-center justify-center rounded-full apple-glass ring-1 ring-black/[0.08] dark:ring-white/[0.12] text-[#424245] dark:text-[#E5E5EA] hover:ring-black/[0.16] transition-all cursor-pointer"
           >
-            ID
+            <HelpCircle className="h-3.5 w-3.5" />
+          </button>
+
+          {/* Direct Shortcuts Trigger */}
+          <button
+            type="button"
+            data-testid="topbar-shortcuts-btn"
+            onClick={() => launch(onOpenShortcuts)}
+            aria-label="Open keyboard shortcuts"
+            title="Shortcuts (?)"
+            className="hidden lg:flex h-8 w-8 items-center justify-center rounded-full apple-glass ring-1 ring-black/[0.08] dark:ring-white/[0.12] text-[#424245] dark:text-[#E5E5EA] hover:ring-black/[0.16] transition-all cursor-pointer"
+          >
+            <Keyboard className="h-3.5 w-3.5" />
           </button>
         </div>
-
-        {/* Direct Shortcuts Trigger */}
-        <button
-          type="button"
-          onClick={() => launch(onOpenShortcuts)}
-          aria-label="Open keyboard shortcuts"
-          title="Shortcuts (?)"
-          className="hidden lg:flex h-8 w-8 items-center justify-center rounded-full apple-glass ring-1 ring-black/[0.08] dark:ring-white/[0.12] text-[#424245] dark:text-[#E5E5EA] hover:ring-black/[0.16] transition-all cursor-pointer"
-        >
-          <Keyboard className="h-3.5 w-3.5" />
-        </button>
 
         {/* Direct Presentation Deck Button */}
         <button
@@ -501,15 +538,16 @@ export const TopBar: React.FC<TopBarProps> = ({
             aria-label="Open menu"
             className="flex h-8 w-8 items-center justify-center rounded-full apple-glass ring-1 ring-black/[0.08] dark:ring-white/[0.12] text-[#1D1D1F] dark:text-[#F5F5F7] cursor-pointer"
           >
-            {openMenu === 'mobile' ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+            {effectiveMenu === 'mobile' ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
           </button>
-          {openMenu === 'mobile' && (
-            <div className="absolute right-0 mt-2.5 w-[272px] max-h-[75vh] overflow-y-auto rounded-2xl apple-glass p-2 shadow-[0_24px_64px_rgba(0,0,0,0.28)] ring-1 ring-black/[0.08] dark:ring-white/[0.12] apple-sheet-in z-50 space-y-1">
+          {effectiveMenu === 'mobile' && (
+            <div data-testid="mobile-menu-dropdown" className="absolute right-0 mt-2.5 w-[272px] max-h-[75vh] overflow-y-auto rounded-2xl apple-glass p-2 shadow-[0_24px_64px_rgba(0,0,0,0.28)] ring-1 ring-black/[0.08] dark:ring-white/[0.12] apple-sheet-in z-50 space-y-1">
               <MenuItem icon={<Sparkles className="h-3.5 w-3.5" />} title="Fusion Engine" subtitle="Cascades, collisions & SPOFs" onClick={onOpenFusion} accent />
               <MenuItem icon={<Activity className="h-3.5 w-3.5" />} title="Ripple Simulator" subtitle="Multi-hop failure waves" onClick={onOpenRipple} danger />
               <MenuItem icon={<Presentation className="h-3.5 w-3.5" />} title="Boardroom Deck" subtitle="Slide-by-slide presentation" onClick={onOpenPresentation} />
               <MenuItem icon={<FileText className="h-3.5 w-3.5" />} title="Executive Brief" subtitle="Printable PDF / MD / JSON" onClick={onOpenBrief} />
               <MenuItem icon={<Award className="h-3.5 w-3.5" />} title="Training Quiz" subtitle="Test your sovereignty fluency" onClick={onOpenQuiz} />
+              <MenuItem icon={<Compass className="h-3.5 w-3.5" />} title={lang === 'id' ? 'Panduan Interaktif' : 'Guided Tour'} subtitle={lang === 'id' ? 'Spotlight langkah demi langkah' : 'Frameless spotlight walkthrough'} onClick={onStartTour} />
               <MenuItem icon={<Route className="h-3.5 w-3.5" />} title={`Hyper Guide (${activeScenarioCount})`} subtitle="Cross-division flows" onClick={onOpenHyperGuide} />
               <MenuItem icon={<Play className="h-3.5 w-3.5" />} title="Scenario Lab" subtitle="Deterministic calculations" onClick={onOpenScenarios} />
               <div className="flex items-center justify-between px-3 py-2 border-t border-black/[0.07] dark:border-white/[0.1]">

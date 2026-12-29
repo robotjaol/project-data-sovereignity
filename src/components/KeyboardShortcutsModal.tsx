@@ -17,6 +17,7 @@ interface ShortcutItem {
 const SHORTCUTS: ShortcutItem[] = [
   { keys: ['/'], en: 'Quick search entities, tags & paths', id: 'Cari cepat entitas, tag & jalur', group: 'tools' },
   { keys: ['⌘', 'K'], en: 'Open Search command palette', id: 'Buka palet pencarian', group: 'tools' },
+  { keys: ['G'], en: 'Start frameless Guided Tour', id: 'Mulai panduan spotlight interaktif', group: 'tools' },
   { keys: ['?'], en: 'Show keyboard shortcuts dialog', id: 'Tampilkan daftar pintasan keyboard', group: 'tools' },
   { keys: ['Esc'], en: 'Close active panel or dialog', id: 'Tutup panel atau dialog aktif', group: 'tools' },
   { keys: ['F'], en: 'Fit entire graph cleanly to view', id: 'Sesuaikan seluruh graph ke layar', group: 'nav' },

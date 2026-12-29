@@ -55,6 +55,7 @@ interface ToolbarControlsProps {
   onCollapseOneLevel: () => void;
   heatmapMode?: HeatmapMode;
   onChangeHeatmapMode?: (mode: HeatmapMode) => void;
+  forcedViewSheet?: boolean;
 }
 
 export const ToolbarControls: React.FC<ToolbarControlsProps> = ({
@@ -92,13 +93,15 @@ export const ToolbarControls: React.FC<ToolbarControlsProps> = ({
   onCollapseOneLevel,
   heatmapMode = 'off',
   onChangeHeatmapMode,
+  forcedViewSheet = false,
 }) => {
   const { t, lang } = useLanguage();
   const [viewSheetOpen, setViewSheetOpen] = useState(false);
   const sheetRef = useRef<HTMLDivElement>(null);
+  const isViewSheetVisible = forcedViewSheet || viewSheetOpen;
 
   useEffect(() => {
-    if (!viewSheetOpen) return;
+    if (!viewSheetOpen || forcedViewSheet) return;
     const onDocClick = (e: MouseEvent) => {
       if (sheetRef.current && !sheetRef.current.contains(e.target as Node)) {
         setViewSheetOpen(false);
@@ -106,7 +109,7 @@ export const ToolbarControls: React.FC<ToolbarControlsProps> = ({
     };
     window.addEventListener('mousedown', onDocClick);
     return () => window.removeEventListener('mousedown', onDocClick);
-  }, [viewSheetOpen]);
+  }, [viewSheetOpen, forcedViewSheet]);
 
   const layoutLabel =
     layoutMode === 'radial' ? t('tb.radial') : layoutMode === 'branch' ? t('tb.branch') : t('tb.force');
@@ -129,6 +132,7 @@ export const ToolbarControls: React.FC<ToolbarControlsProps> = ({
 
       {/* Top-Left Whisper-Quiet Breadcrumb + Legend Toggle */}
       <div
+        data-testid="breadcrumb-legend-bar"
         className={`fixed top-16 left-5 z-20 flex flex-wrap items-center gap-2 max-w-[calc(100vw-40px)] sm:max-w-[65vw] transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
           zenMode ? '-translate-y-4 opacity-0 pointer-events-none' : 'translate-y-0 opacity-100'
         }`}
@@ -200,41 +204,45 @@ export const ToolbarControls: React.FC<ToolbarControlsProps> = ({
             <button
               type="button"
               data-testid="view-sheet-trigger"
-              aria-expanded={viewSheetOpen}
+              aria-expanded={isViewSheetVisible}
               onClick={() => setViewSheetOpen((v) => !v)}
               className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] font-medium transition-all cursor-pointer whitespace-nowrap ${
-                viewSheetOpen ? 'bg-[#1D1D1F] dark:bg-[#0071E3] text-white' : 'text-[#1D1D1F] dark:text-[#F5F5F7] hover:bg-black/[0.05] dark:hover:bg-white/[0.1]'
+                isViewSheetVisible ? 'bg-[#1D1D1F] dark:bg-[#0071E3] text-white' : 'text-[#1D1D1F] dark:text-[#F5F5F7] hover:bg-black/[0.05] dark:hover:bg-white/[0.1]'
               }`}
             >
               <span>{layoutLabel}</span>
               <span className="hidden sm:inline text-[10.5px] opacity-60">
                 · {activeTerritory === 'all' ? t('tb.all3') : activeTerritory === 'shop_floor' ? 'SF' : activeTerritory === 'top_floor' ? 'TF' : 'BIZ'}
               </span>
-              <ChevronDown className={`h-3 w-3 opacity-60 transition-transform duration-200 ${viewSheetOpen ? 'rotate-180' : ''}`} />
+              <ChevronDown className={`h-3 w-3 opacity-60 transition-transform duration-200 ${isViewSheetVisible ? 'rotate-180' : ''}`} />
             </button>
 
             <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-black/10 dark:bg-white/15" />
 
             {/* Tactile 1-Tap Depth Stepper */}
-            <button
-              type="button"
-              onClick={onCollapseOneLevel}
-              disabled={!canCollapseOneLevel}
-              aria-label="Collapse one level shallower"
-              className="rounded-full px-2 sm:px-2.5 py-1.5 text-[11.5px] font-medium text-[#424245] dark:text-[#D1D1D6] hover:bg-black/[0.05] dark:hover:bg-white/[0.1] disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap transition-colors"
-            >
-              <span className="sm:hidden">−1</span>
-              <span className="hidden sm:inline">{t('tb.collapse1')}</span>
-            </button>
-            <button
-              type="button"
-              onClick={onExpandOneLevel}
-              aria-label="Expand one level deeper"
-              className="rounded-full bg-black/[0.06] dark:bg-white/[0.14] px-2 sm:px-2.5 py-1.5 text-[11.5px] font-semibold text-[#1D1D1F] dark:text-white hover:bg-black/[0.1] dark:hover:bg-white/[0.2] cursor-pointer whitespace-nowrap transition-colors"
-            >
-              <span className="sm:hidden">+1</span>
-              <span className="hidden sm:inline">{t('tb.expand1')}</span>
-            </button>
+            <div data-testid="depth-stepper-group" className="flex items-center gap-0.5">
+              <button
+                type="button"
+                data-testid="depth-collapse-btn"
+                onClick={onCollapseOneLevel}
+                disabled={!canCollapseOneLevel}
+                aria-label="Collapse one level shallower"
+                className="rounded-full px-2 sm:px-2.5 py-1.5 text-[11.5px] font-medium text-[#424245] dark:text-[#D1D1D6] hover:bg-black/[0.05] dark:hover:bg-white/[0.1] disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap transition-colors"
+              >
+                <span className="sm:hidden">−1</span>
+                <span className="hidden sm:inline">{t('tb.collapse1')}</span>
+              </button>
+              <button
+                type="button"
+                data-testid="depth-expand-btn"
+                onClick={onExpandOneLevel}
+                aria-label="Expand one level deeper"
+                className="rounded-full bg-black/[0.06] dark:bg-white/[0.14] px-2 sm:px-2.5 py-1.5 text-[11.5px] font-semibold text-[#1D1D1F] dark:text-white hover:bg-black/[0.1] dark:hover:bg-white/[0.2] cursor-pointer whitespace-nowrap transition-colors"
+              >
+                <span className="sm:hidden">+1</span>
+                <span className="hidden sm:inline">{t('tb.expand1')}</span>
+              </button>
+            </div>
 
             <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-black/10 dark:bg-white/15" />
 
@@ -258,6 +266,7 @@ export const ToolbarControls: React.FC<ToolbarControlsProps> = ({
             {/* Direct Filter & Quick-Search Toggle */}
             <button
               type="button"
+              data-testid="layers-toggle-btn"
               onClick={onToggleFilter}
               aria-label="Toggle layer filters"
               className={`flex items-center gap-1.5 rounded-full px-2.5 sm:px-3 py-1.5 text-[11.5px] font-medium transition-all cursor-pointer whitespace-nowrap ${
@@ -272,7 +281,7 @@ export const ToolbarControls: React.FC<ToolbarControlsProps> = ({
           </div>
 
           {/* Popover Sheet: Layout · Territory · Heatmap · Visual Lenses */}
-          {viewSheetOpen && (
+          {isViewSheetVisible && (
             <div
               data-testid="view-sheet-popover"
               className="absolute bottom-full left-0 mb-3 w-[320px] max-w-[calc(100vw-24px)] rounded-2xl apple-glass p-4 shadow-[0_24px_64px_rgba(0,0,0,0.22)] ring-1 ring-black/[0.08] dark:ring-white/[0.12] apple-sheet-in z-50 space-y-4"
@@ -427,13 +436,16 @@ export const ToolbarControls: React.FC<ToolbarControlsProps> = ({
         </div>
 
         {/* Island 2: Compact Navigation & Zoom Capsule */}
-        <div className="hidden sm:flex items-center gap-0.5 rounded-full apple-glass p-1 ring-1 ring-black/[0.08] shadow-[0_12px_36px_rgba(0,0,0,0.09)]">
+        <div
+          data-testid="nav-zoom-capsule"
+          className="hidden sm:flex items-center gap-0.5 rounded-full apple-glass p-1 ring-1 ring-black/[0.08] dark:ring-white/[0.12] shadow-[0_12px_36px_rgba(0,0,0,0.09)]"
+        >
           <button
             type="button"
             onClick={onBack}
             disabled={!canGoBack}
             aria-label="Navigate back in history"
-            className="flex h-7 w-7 items-center justify-center rounded-full text-[#424245] hover:bg-black/[0.05] hover:text-[#1D1D1F] disabled:opacity-25 cursor-pointer transition-colors"
+            className="flex h-7 w-7 items-center justify-center rounded-full text-[#424245] dark:text-[#D1D1D6] hover:bg-black/[0.05] dark:hover:bg-white/[0.1] hover:text-[#1D1D1F] dark:hover:text-white disabled:opacity-25 cursor-pointer transition-colors"
           >
             <ChevronLeft className="h-3.5 w-3.5" />
           </button>
@@ -442,16 +454,16 @@ export const ToolbarControls: React.FC<ToolbarControlsProps> = ({
             onClick={onForward}
             disabled={!canGoForward}
             aria-label="Navigate forward in history"
-            className="flex h-7 w-7 items-center justify-center rounded-full text-[#424245] hover:bg-black/[0.05] hover:text-[#1D1D1F] disabled:opacity-25 cursor-pointer transition-colors"
+            className="flex h-7 w-7 items-center justify-center rounded-full text-[#424245] dark:text-[#D1D1D6] hover:bg-black/[0.05] dark:hover:bg-white/[0.1] hover:text-[#1D1D1F] dark:hover:text-white disabled:opacity-25 cursor-pointer transition-colors"
           >
             <ChevronRight className="h-3.5 w-3.5" />
           </button>
-          <span aria-hidden="true" className="mx-0.5 h-3.5 w-px bg-black/10" />
+          <span aria-hidden="true" className="mx-0.5 h-3.5 w-px bg-black/10 dark:bg-white/15" />
           <button
             type="button"
             onClick={onZoomOut}
             aria-label="Zoom out"
-            className="flex h-7 w-7 items-center justify-center rounded-full text-[#424245] hover:bg-black/[0.05] hover:text-[#1D1D1F] cursor-pointer transition-colors"
+            className="flex h-7 w-7 items-center justify-center rounded-full text-[#424245] dark:text-[#D1D1D6] hover:bg-black/[0.05] dark:hover:bg-white/[0.1] hover:text-[#1D1D1F] dark:hover:text-white cursor-pointer transition-colors"
           >
             <Minus className="h-3.5 w-3.5" />
           </button>
@@ -459,7 +471,7 @@ export const ToolbarControls: React.FC<ToolbarControlsProps> = ({
             type="button"
             onClick={onFitView}
             aria-label="Fit graph to view"
-            className="flex h-7 w-7 items-center justify-center rounded-full text-[#424245] hover:bg-black/[0.05] hover:text-[#1D1D1F] cursor-pointer transition-colors"
+            className="flex h-7 w-7 items-center justify-center rounded-full text-[#424245] dark:text-[#D1D1D6] hover:bg-black/[0.05] dark:hover:bg-white/[0.1] hover:text-[#1D1D1F] dark:hover:text-white cursor-pointer transition-colors"
           >
             <Maximize2 className="h-3.5 w-3.5" />
           </button>
@@ -467,7 +479,7 @@ export const ToolbarControls: React.FC<ToolbarControlsProps> = ({
             type="button"
             onClick={onZoomIn}
             aria-label="Zoom in"
-            className="flex h-7 w-7 items-center justify-center rounded-full text-[#424245] hover:bg-black/[0.05] hover:text-[#1D1D1F] cursor-pointer transition-colors"
+            className="flex h-7 w-7 items-center justify-center rounded-full text-[#424245] dark:text-[#D1D1D6] hover:bg-black/[0.05] dark:hover:bg-white/[0.1] hover:text-[#1D1D1F] dark:hover:text-white cursor-pointer transition-colors"
           >
             <Plus className="h-3.5 w-3.5" />
           </button>

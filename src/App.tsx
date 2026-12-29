@@ -6,7 +6,7 @@ import { ExecutiveBriefModal } from './components/ExecutiveBriefModal';
 import { FilterPanel } from './components/FilterPanel';
 import { GlossaryModal } from './components/GlossaryModal';
 import { GraphCanvas, type LayoutMode, type TruncatedParentInfo } from './components/GraphCanvas';
-import { GuidedTour } from './components/GuidedTour';
+import { GuidedTour, type GuidedTourSurfaceState, type TourStepEffect } from './components/GuidedTour';
 import { HyperGuideView } from './components/HyperGuideView';
 import { KeyboardShortcutsModal } from './components/KeyboardShortcutsModal';
 import { NodeInspector } from './components/NodeInspector';
@@ -16,7 +16,7 @@ import { RippleSimulatorPanel } from './components/RippleSimulatorPanel';
 import { ScenarioWorkbench } from './components/ScenarioWorkbench';
 import { SovereigntyFusionModal } from './components/SovereigntyFusionModal';
 import { ToolbarControls } from './components/ToolbarControls';
-import { TopBar } from './components/TopBar';
+import { TopBar, type TopBarMenuGroup } from './components/TopBar';
 import { TrainingQuizModal } from './components/TrainingQuizModal';
 import { VariableDictionary } from './components/VariableDictionary';
 import { WelcomeLoader } from './components/WelcomeLoader';
@@ -143,6 +143,9 @@ export default function App() {
   const [compareOpen, setCompareOpen] = useState(false);
   const [compareIds, setCompareIds] = useState<string[]>(['M-RO-01', 'M-RO-02']);
   const [tourOpen, setTourOpen] = useState(false);
+  const [tourStartStep, setTourStartStep] = useState(0);
+  const [tourPausedStep, setTourPausedStep] = useState<number | null>(null);
+  const [tourSurface, setTourSurface] = useState<GuidedTourSurfaceState>({ menu: null, viewSheet: false });
   const [fusionOpen, setFusionOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [showDataFlowOverlay, setShowDataFlowOverlay] = useState(false);
@@ -193,6 +196,54 @@ export default function App() {
   useEffect(() => {
     saveQuizStats(quizStats);
   }, [quizStats]);
+
+  // Auto-launch frameless guided tour once for first-time visitors right after Welcome Strategist dissolves
+  useEffect(() => {
+    if (showWelcome) return;
+    try {
+      const seen = window.localStorage.getItem('aquavera_tour_seen_v1');
+      if (!seen) {
+        const t = window.setTimeout(() => setTourOpen(true), 420);
+        return () => window.clearTimeout(t);
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+  }, [showWelcome]);
+
+  const handleCloseTour = useCallback(() => {
+    setTourOpen(false);
+    setTourPausedStep(null);
+    setTourSurface({ menu: null, viewSheet: false });
+    try {
+      window.localStorage.setItem('aquavera_tour_seen_v1', '1');
+    } catch {
+      // Ignore storage access errors
+    }
+  }, []);
+
+  const handleSyncTourSurface = useCallback((next: GuidedTourSurfaceState) => {
+    setTourSurface((prev) =>
+      prev.menu === next.menu && prev.viewSheet === next.viewSheet ? prev : next
+    );
+  }, []);
+
+  const handleStartTourFresh = useCallback(() => {
+    setTourStartStep(0);
+    setTourPausedStep(null);
+    setTourOpen(true);
+  }, []);
+
+  const handlePauseTourAtStep = useCallback((stepIndex: number) => {
+    setTourOpen(false);
+    setTourPausedStep(stepIndex);
+    setTourSurface({ menu: null, viewSheet: false });
+    try {
+      window.localStorage.setItem('aquavera_tour_seen_v1', '1');
+    } catch {
+      // Ignore storage access errors
+    }
+  }, []);
 
   const [zoomCommand, setZoomCommand] = useState<{
     type: 'in' | 'out' | 'fit' | 'center';
@@ -350,6 +401,17 @@ export default function App() {
     setBriefOpen(false);
     setPresentOpen(false);
   }, []);
+
+  const handleResumeTour = useCallback(() => {
+    closeAllDrawers();
+    setSearchOpen(false);
+    setRippleOpen(false);
+    setFilterOpen(false);
+    const next = Math.min(16, (tourPausedStep ?? 0) + 1);
+    setTourStartStep(next);
+    setTourPausedStep(null);
+    setTourOpen(true);
+  }, [closeAllDrawers, tourPausedStep]);
 
   const handleToggleEdgeFamily = useCallback((fam: 'spawns' | 'chain' | 'yields' | 'proves') => {
     setHiddenEdgeFamilies((prev) => {
@@ -770,7 +832,10 @@ export default function App() {
       ) {
         if (e.key === 'f' || e.key === 'F') fireZoom('fit');
         else if (e.key === 'r' || e.key === 'R') handleResetRoot();
-        else if (e.key === '/' && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        else if (e.key === 'g' || e.key === 'G') {
+          e.preventDefault();
+          setTourOpen((v) => !v);
+        } else if (e.key === '/' && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
           e.preventDefault();
           setSearchOpen(true);
         } else if (e.key === '?' || (e.shiftKey && e.key === '/')) {
@@ -872,7 +937,7 @@ export default function App() {
           setPathModalOpen(true);
         }}
         onOpenCompare={() => setCompareOpen(true)}
-        onStartTour={() => setTourOpen(true)}
+        onStartTour={handleStartTourFresh}
         onOpenShortcuts={() => setShortcutsOpen(true)}
         onResetRoot={handleResetRoot}
         darkMode={darkMode}
@@ -883,6 +948,7 @@ export default function App() {
         isHistoricalSnapshot={temporalSnapshotId !== CURRENT_SNAPSHOT_ID}
         integrityErrorCount={integrityQuick.errors.length}
         zenMode={zenMode}
+        forcedMenu={tourSurface.menu as TopBarMenuGroup}
       />
 
       <main className={`h-full w-full transition-[padding] duration-300 ${zenMode ? 'pt-0' : 'pt-13'}`}>
@@ -985,6 +1051,7 @@ export default function App() {
         onCollapseOneLevel={handleCollapseOneLevel}
         heatmapMode={heatmapMode}
         onChangeHeatmapMode={setHeatmapMode}
+        forcedViewSheet={tourSurface.viewSheet}
       />
 
       <FilterPanel
@@ -1165,33 +1232,64 @@ export default function App() {
 
       <GuidedTour
         open={tourOpen}
-        onJumpStep={(action) => {
-          if (action.expandNodeId) {
-            setExpandedIds((prev) => new Set([...prev, action.expandNodeId!]));
-          }
-          if (action.selectNodeId) {
+        startStep={tourStartStep}
+        pausedStep={tourPausedStep}
+        scenarioCount={INDUSTRIAL_SCENARIOS.length}
+        entityCount={graph.nodes.length}
+        onSyncSurface={handleSyncTourSurface}
+        onRunEffect={(effect: TourStepEffect) => {
+          if (effect === 'inspect_root') {
+            handleResetRoot();
+          } else if (effect === 'expand_depth') {
+            handleExpandOneLevel();
+          } else if (effect === 'toggle_legend') {
+            setShowLegend((v) => !v);
+          } else if (effect === 'open_hyperguide') {
             closeAllDrawers();
-            setIsolatedSet(null);
-            setHighlightedPath(null);
-            handleInspectNode(action.selectNodeId);
-            setTimeout(() => fireZoom('center', action.selectNodeId), 140);
-          }
-          if (action.tracePath) {
-            const p = findShortestPath(graph, action.tracePath.from, action.tracePath.to, 10);
-            if (p) {
-              closeAllDrawers();
-              setSelectedNodeId(null);
-              setHighlightedPath(p);
-              setIsolatedSet(new Set(p.nodeIds));
-              setIsolationLabel(`Path: ${action.tracePath.from} → ${action.tracePath.to}`);
-              setTimeout(() => fireZoom('fit'), 120);
-            }
-          }
-          if (action.openScenarioId) {
-            handleOpenScenario(action.openScenarioId);
+            setHyperGuideOpen(true);
+          } else if (effect === 'open_scenarios') {
+            closeAllDrawers();
+            setScenariosOpen(true);
+          } else if (effect === 'open_quiz') {
+            closeAllDrawers();
+            setQuizOpen(true);
+          } else if (effect === 'open_dictionary') {
+            closeAllDrawers();
+            setDictionaryOpen(true);
+          } else if (effect === 'open_fusion') {
+            closeAllDrawers();
+            setFusionOpen(true);
+          } else if (effect === 'open_ripple') {
+            closeAllDrawers();
+            setFilterOpen(false);
+            setRippleOpen(true);
+          } else if (effect === 'open_brief') {
+            closeAllDrawers();
+            setBriefData(rippleResult ? buildRippleBrief(rippleResult) : buildFusionBrief(fusionReport, remediationActions));
+            setBriefOpen(true);
+          } else if (effect === 'open_presentation') {
+            closeAllDrawers();
+            setPresentOpen(true);
+          } else if (effect === 'open_charts') {
+            closeAllDrawers();
+            setChartStudioOpen(true);
+          } else if (effect === 'open_search') {
+            setSearchOpen(true);
+          } else if (effect === 'toggle_dark') {
+            setDarkMode((d) => !d);
+          } else if (effect === 'enable_heatmap_alerts') {
+            handleExpandOneLevel();
+            setHeatmapMode('alerts');
+          } else if (effect === 'toggle_dataflow') {
+            setShowDataFlowOverlay((v) => !v);
+          } else if (effect === 'fit_view') {
+            fireZoom('fit');
           }
         }}
-        onClose={() => setTourOpen(false)}
+        onPauseAtStep={handlePauseTourAtStep}
+        onResumeTour={handleResumeTour}
+        onDismissPaused={() => setTourPausedStep(null)}
+        onClose={handleCloseTour}
       />
 
       <KeyboardShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
