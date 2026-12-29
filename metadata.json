@@ -1,0 +1,6 @@
+{
+  "name": "AQUAVERA AMDK — Industrial Data Sovereignty & Factory Intelligence Graph",
+  "description": "A graph-native industrial intelligence atlas and data sovereignty explorer for a fictional Indonesian bottled drinking water (AMDK) manufacturer, powered by React, D3.js, and 100 deterministic analytical scenarios.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
