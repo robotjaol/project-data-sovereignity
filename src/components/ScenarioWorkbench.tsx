@@ -6,12 +6,14 @@ import { getScenarioRoleMeta } from '../data/expandedScenarios';
 import { getMethodsForScenario } from '../engine/scenarioMethods';
 import { runScenarioCalculation } from '../engine/analyticsEngine';
 import { useLanguage } from '../context/LanguageContext';
-import type { ScenarioRunResult } from '../types/graph';
+import type { IndustrialScenario, ScenarioRunResult } from '../types/graph';
 import { DOMAIN_LABELS } from '../utils/nodeVisuals';
 
 interface ScenarioWorkbenchProps {
   open: boolean;
   activeScenarioId: string | null;
+  scenarios?: IndustrialScenario[];
+  workspaceLabel?: string;
   onSelectScenario: (id: string) => void;
   onIsolateScenarioSubgraph: (id: string) => void;
   onIsolateWithDataFlow?: (id: string) => void;
@@ -61,6 +63,8 @@ const SIM_TOUR_STEPS = [
 export const ScenarioWorkbench: React.FC<ScenarioWorkbenchProps> = ({
   open,
   activeScenarioId,
+  scenarios,
+  workspaceLabel = 'AMDK',
   onSelectScenario,
   onIsolateScenarioSubgraph,
   onIsolateWithDataFlow,
@@ -68,6 +72,7 @@ export const ScenarioWorkbench: React.FC<ScenarioWorkbenchProps> = ({
   onClose,
 }) => {
   const { lang } = useLanguage();
+  const scenarioList = useMemo(() => scenarios ?? INDUSTRIAL_SCENARIOS, [scenarios]);
   const [query, setQuery] = useState('');
   const [domainFilter, setDomainFilter] = useState<string>('all');
   const [divisionFilter, setDivisionFilter] = useState<string>('all');
@@ -77,8 +82,8 @@ export const ScenarioWorkbench: React.FC<ScenarioWorkbenchProps> = ({
   const [simGuideStep, setSimGuideStep] = useState<number | null>(null);
 
   const selected = useMemo(
-    () => INDUSTRIAL_SCENARIOS.find((s) => s.id === activeScenarioId) ?? INDUSTRIAL_SCENARIOS[0],
-    [activeScenarioId]
+    () => scenarioList.find((s) => s.id === activeScenarioId) ?? scenarioList[0],
+    [scenarioList, activeScenarioId]
   );
 
   const selectedRole = useMemo(() => getScenarioRoleMeta(selected), [selected]);
@@ -86,7 +91,7 @@ export const ScenarioWorkbench: React.FC<ScenarioWorkbenchProps> = ({
 
   const filteredList = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return INDUSTRIAL_SCENARIOS.filter((s) => {
+    return scenarioList.filter((s) => {
       if (domainFilter !== 'all' && s.domain !== domainFilter) return false;
       if (divisionFilter !== 'all' || levelFilter !== 'all') {
         const rm = getScenarioRoleMeta(s);
@@ -101,7 +106,7 @@ export const ScenarioWorkbench: React.FC<ScenarioWorkbenchProps> = ({
         s.question.toLowerCase().includes(q)
       );
     });
-  }, [query, domainFilter, divisionFilter, levelFilter]);
+  }, [scenarioList, query, domainFilter, divisionFilter, levelFilter]);
 
   const currentParams = useMemo(() => {
     const defaults: Record<string, number> = {};
@@ -137,21 +142,21 @@ export const ScenarioWorkbench: React.FC<ScenarioWorkbenchProps> = ({
     });
   };
 
-  const domains = [...new Set(INDUSTRIAL_SCENARIOS.map((s) => s.domain))];
+  const domains = [...new Set(scenarioList.map((s) => s.domain))];
 
   return (
     <div
       data-testid="scenario-workbench"
       className="fixed inset-x-0 bottom-0 top-12 z-40 flex flex-col md:flex-row border-t border-[#CBD5E1] bg-white shadow-xl"
       role="dialog"
-      aria-label={`${INDUSTRIAL_SCENARIOS.length} Industrial Scenarios Workbench`}
+      aria-label={`${scenarioList.length} ${workspaceLabel} Scenarios Workbench`}
     >
       {/* Left List of Industrial Scenarios */}
       <div className="flex h-[34%] md:h-full md:w-[320px] shrink-0 flex-col border-b md:border-b-0 md:border-r border-[#CBD5E1] bg-[#F8FAFC]">
         <div className="border-b border-[#E2E8F0] p-3">
           <div className="flex items-center justify-between mb-2">
-            <h2 className="text-xs font-semibold text-[#0B1B34]">{INDUSTRIAL_SCENARIOS.length} AMDK Scenarios</h2>
-            <span className="font-mono text-[10px] text-[#64748B] tabular-nums">{filteredList.length}/{INDUSTRIAL_SCENARIOS.length}</span>
+            <h2 className="text-xs font-semibold text-[#0B1B34]">{scenarioList.length} {workspaceLabel} Scenarios</h2>
+            <span className="font-mono text-[10px] text-[#64748B] tabular-nums">{filteredList.length}/{scenarioList.length}</span>
           </div>
           <div className="relative">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#64748B]" />
@@ -204,6 +209,8 @@ export const ScenarioWorkbench: React.FC<ScenarioWorkbenchProps> = ({
           {filteredList.map((sc) => {
             const active = sc.id === selected.id;
             const rm = getScenarioRoleMeta(sc);
+            const catParts = sc.category.split(' · ');
+            const displayLevel = catParts.length > 1 ? catParts[catParts.length - 1] : rm?.responsibilityLevel;
             return (
               <button
                 key={sc.id}
@@ -214,8 +221,8 @@ export const ScenarioWorkbench: React.FC<ScenarioWorkbenchProps> = ({
                 }`}
               >
                 <div className="flex items-center justify-between gap-1 text-[10px] font-mono text-[#0369A1]">
-                  <span className="truncate">{sc.id} · {sc.category}</span>
-                  {rm && <span className="shrink-0 text-[9px] font-sans font-semibold text-[#7C3AED]">{rm.responsibilityLevel}</span>}
+                  <span className="truncate">{sc.id} · {catParts[0]}</span>
+                  {displayLevel && <span className="shrink-0 text-[9px] font-sans font-semibold text-[#7C3AED]">{displayLevel}</span>}
                 </div>
                 <div className={`mt-0.5 text-xs leading-snug ${active ? 'font-semibold text-[#0B1B34]' : 'text-[#334155]'}`}>
                   {sc.title}
@@ -379,11 +386,20 @@ export const ScenarioWorkbench: React.FC<ScenarioWorkbenchProps> = ({
           {/* Question & Context */}
           <div className="border-b border-[#E2E8F0] pb-4">
             <div className="flex flex-wrap items-center gap-2 mb-1">
-              {selectedRole && (
-                <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[#6D28D9]">
-                  {selectedRole.division} · {selectedRole.responsibilityLevel}
-                </span>
-              )}
+              {(() => {
+                const parts = selected.category.split(' · ');
+                const label =
+                  parts.length > 1
+                    ? `${parts[0]} · ${parts[parts.length - 1]}`
+                    : selectedRole
+                    ? `${selectedRole.division} · ${selectedRole.responsibilityLevel}`
+                    : selected.category;
+                return (
+                  <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[#6D28D9]">
+                    {label}
+                  </span>
+                );
+              })()}
             </div>
             <p className="text-sm font-medium text-[#0B1B34]">{selected.question}</p>
             <p className="mt-1.5 text-xs text-[#475569]">

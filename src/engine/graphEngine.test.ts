@@ -22,6 +22,7 @@ import {
   parseFactoryImportText,
 } from './customProjectEngine';
 import { buildUniversalDataFlows, classifyEdgeDataStream } from './dataFlowEngine';
+import { INDUSTRY_WORKSPACE_CATALOG, buildIndustryWorkspace } from './industryWorkspaceEngine';
 
 test('contains 120+ unique AMDK industrial scenarios across all divisions', () => {
   assert.ok(INDUSTRIAL_SCENARIOS.length >= 120, `expected >=120 scenarios, got ${INDUSTRIAL_SCENARIOS.length}`);
@@ -552,6 +553,46 @@ test('universal data flow engine rolls up macro zones, expanded blocks, and isol
   for (const e of graph.edges.slice(0, 120)) {
     const st = classifyEdgeDataStream(e, graph);
     assert.ok(['telemetry', 'transform', 'evidence', 'impact'].includes(st));
+  }
+});
+
+test('all 9 non-AMDK industry workspaces build full SF/TF/BIZ graphs with 250+ blocks, 100+ scenarios, zero dangling edges, and live Data Flow', () => {
+  const nonAmdk = INDUSTRY_WORKSPACE_CATALOG.filter((b) => !b.isCanonicalAmdk);
+  assert.equal(nonAmdk.length, 9, `expected 9 non-AMDK templates, got ${nonAmdk.length}`);
+
+  for (const bp of nonAmdk) {
+    const ws = buildIndustryWorkspace(bp.id);
+    assert.ok(ws, `failed to build workspace ${bp.id}`);
+    assert.ok(ws.graph.nodes.length >= 250, `${bp.id}: expected >=250 blocks, got ${ws.graph.nodes.length}`);
+    assert.ok(ws.graph.edges.length >= 500, `${bp.id}: expected >=500 edges, got ${ws.graph.edges.length}`);
+    assert.ok(ws.scenarios.length >= 100, `${bp.id}: expected >=100 scenarios, got ${ws.scenarios.length}`);
+    assert.ok(ws.graph.nodeMap.has(ROOT_ID), `${bp.id}: missing ${ROOT_ID}`);
+    assert.ok(ws.graph.nodeMap.has('ZONE-SHOP-FLOOR'), `${bp.id}: missing ZONE-SHOP-FLOOR`);
+    assert.ok(ws.graph.nodeMap.has('ZONE-TOP-FLOOR'), `${bp.id}: missing ZONE-TOP-FLOOR`);
+    assert.ok(ws.graph.nodeMap.has('ZONE-BUSINESS'), `${bp.id}: missing ZONE-BUSINESS`);
+
+    // Zero dangling edges
+    for (const e of ws.graph.edges) {
+      assert.ok(ws.graph.nodeMap.has(e.source), `${bp.id}: dangling edge source ${e.source}`);
+      assert.ok(ws.graph.nodeMap.has(e.target), `${bp.id}: dangling edge target ${e.target}`);
+    }
+  }
+
+  // Spot-check live Data Flow & 4-tier layout on Pharmaceuticals workspace
+  const pharma = buildIndustryWorkspace('ind-pharma');
+  assert.ok(pharma);
+  const macroIds = [ROOT_ID, 'ZONE-SHOP-FLOOR', 'ZONE-TOP-FLOOR', 'ZONE-BUSINESS'];
+  const flows = buildUniversalDataFlows(pharma.graph, macroIds, { isIsolatedScenario: false });
+  assert.ok(flows.arcs.length >= 2, 'pharma macro view must show live Data Flow arcs');
+  assert.ok(flows.totalFlowLinks >= 10, 'pharma must roll up cross-zone data links');
+
+  const firstSc = pharma.scenarios[0];
+  const sub = getScenarioSubgraphIds(pharma.graph, firstSc.id, pharma.scenarios);
+  assert.ok(sub.size >= 4, `pharma scenario ${firstSc.id} must isolate >=4 connected nodes`);
+  const tiered = computeTieredScenarioLayout(pharma.graph, sub, 0, 0, `SCNODE-${firstSc.id}`, 'tiered');
+  assert.ok(tiered.positions.size >= 4, 'pharma tiered layout must position all scenario nodes');
+  for (const [, p] of tiered.positions.entries()) {
+    assert.ok(Number.isFinite(p.x) && Number.isFinite(p.y));
   }
 });
 

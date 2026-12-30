@@ -128,7 +128,11 @@ function getCardDataLine(
   isRoot: boolean,
   isTerritory: boolean
 ): string {
-  if (isRoot) return `Aquavera · ${node.descCount.toLocaleString()} entities`;
+  if (isRoot) {
+    const cleanName = node.label.replace(/^PT\s+/i, '').trim();
+    const shortCompany = cleanName.split(/\s+/).slice(0, 2).join(' ');
+    return `${shortCompany} · ${node.descCount.toLocaleString()} entities`;
+  }
   if (isTerritory) {
     if (node.territory === 'shop_floor') return `${node.descCount.toLocaleString()} entities · OT & Assets`;
     if (node.territory === 'top_floor') return `${node.descCount.toLocaleString()} entities · Governance`;

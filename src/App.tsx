@@ -4,7 +4,9 @@ import { AnalyticsStudio } from './components/AnalyticsStudio';
 import { CommandPalette } from './components/CommandPalette';
 import { CustomPresentationBuilder } from './components/CustomPresentationBuilder';
 import { CustomProjectDesigner } from './components/CustomProjectDesigner';
+import { DrawioCanvasEditor } from './components/DrawioCanvasEditor';
 import { ExecutiveBriefModal } from './components/ExecutiveBriefModal';
+import { TemplateHubModal } from './components/TemplateHubModal';
 import { FilterPanel } from './components/FilterPanel';
 import { GlossaryModal } from './components/GlossaryModal';
 import { GraphCanvas, type LayoutMode, type TruncatedParentInfo } from './components/GraphCanvas';
@@ -67,6 +69,7 @@ import {
   getScenarioSubgraphIds,
 } from './data/graphBuilder';
 import { INDUSTRIAL_SCENARIOS } from './data/scenarios';
+import { buildIndustryWorkspace } from './engine/industryWorkspaceEngine';
 import { evaluateNodeExpansion } from './engine/expansionEngine';
 import { runGraphIntegrityAudit } from './engine/graphIntegrity';
 import {
@@ -97,8 +100,15 @@ export default function App() {
   const [customEdges, setCustomEdges] = useState<StoredCustomEdge[]>(() => loadCustomEdges());
   const [savedSessions, setSavedSessions] = useState<SavedExplorationSession[]>(() => loadSavedSessions());
 
-  // Live canonical KnowledgeGraph incorporating any dynamically registered custom entities & edges
-  const graph = useMemo(
+  // Active workspace: canonical AMDK ('ind-amdk') or any of 9 full SF·TF·BIZ industry workspaces
+  const [activeWorkspaceId, setActiveWorkspaceId] = useState<string>('ind-amdk');
+  const activeIndustryWorkspace = useMemo(
+    () => (activeWorkspaceId === 'ind-amdk' ? null : buildIndustryWorkspace(activeWorkspaceId)),
+    [activeWorkspaceId]
+  );
+
+  // Live canonical KnowledgeGraph (or full industry workspace graph)
+  const amdkGraph = useMemo(
     () =>
       buildKnowledgeGraph(
         customEntities,
@@ -112,6 +122,8 @@ export default function App() {
       ),
     [customEntities, customEdges]
   );
+  const graph = activeIndustryWorkspace ? activeIndustryWorkspace.graph : amdkGraph;
+  const activeScenarios = activeIndustryWorkspace ? activeIndustryWorkspace.scenarios : INDUSTRIAL_SCENARIOS;
   const integrityQuick = useMemo(() => runGraphIntegrityAudit(graph), [graph]);
 
   // Workspace state (survives reloads via localStorage, starts cleanly at FACTORY -> 3 territories when fresh)
@@ -208,6 +220,8 @@ export default function App() {
   const [jobDesksOpen, setJobDesksOpen] = useState(false);
   const [actionTrackerOpen, setActionTrackerOpen] = useState(false);
   const [customProjectOpen, setCustomProjectOpen] = useState(false);
+  const [templateHubOpen, setTemplateHubOpen] = useState(false);
+  const [drawioOpen, setDrawioOpen] = useState(false);
   const [sopScenarioId, setSopScenarioId] = useState<string | null>(null);
   const [addAssetModalOpen, setAddAssetModalOpen] = useState(false);
   const [showWelcome, setShowWelcome] = useState(true);
@@ -445,6 +459,7 @@ export default function App() {
     setJobDesksOpen(false);
     setActionTrackerOpen(false);
     setCustomProjectOpen(false);
+    setTemplateHubOpen(false);
     setSopScenarioId(null);
     setAddAssetModalOpen(false);
   }, []);
@@ -779,15 +794,38 @@ export default function App() {
 
   const handleIsolateScenarioSubgraph = useCallback(
     (scenarioId: string) => {
-      const sub = getScenarioSubgraphIds(graph, scenarioId);
+      const sub = getScenarioSubgraphIds(graph, scenarioId, activeScenarios);
+      const nodeKey = graph.nodeMap.has(scenarioId) ? scenarioId : `SCNODE-${scenarioId}`;
       closeAllDrawers();
       setIsolatedSet(sub);
       setIsolationLabel(`Scenario Subgraph: ${scenarioId}`);
-      setSelectedNodeId(scenarioId);
+      setSelectedNodeId(graph.nodeMap.has(nodeKey) ? nodeKey : null);
       setFocusMode(false);
       setTimeout(() => fireZoom('fit'), 90);
     },
-    [graph, closeAllDrawers, fireZoom]
+    [graph, activeScenarios, closeAllDrawers, fireZoom]
+  );
+
+  const handleSelectWorkspace = useCallback(
+    (industryId: string) => {
+      setActiveWorkspaceId(industryId);
+      setTemplateHubOpen(false);
+      setDrawioOpen(false);
+      closeAllDrawers();
+      setSelectedNodeId(null);
+      setIsolatedSet(null);
+      setIsolationLabel(null);
+      setHighlightedPath(null);
+      setActiveTerritory('all');
+      setActiveDomainFilter('all');
+      setUnlockedAllParents(new Set());
+      setExpandedIds(new Set([ROOT_ID]));
+      const nextWs = industryId === 'ind-amdk' ? null : buildIndustryWorkspace(industryId);
+      const nextScenarios = nextWs ? nextWs.scenarios : INDUSTRIAL_SCENARIOS;
+      setActiveScenarioId(nextScenarios[0]?.id ?? null);
+      setTimeout(() => fireZoom('fit'), 120);
+    },
+    [closeAllDrawers, fireZoom]
   );
 
   const handleOpenScenario = useCallback(
@@ -1016,8 +1054,14 @@ export default function App() {
         }}
         onOpenCustomProject={() => {
           closeAllDrawers();
-          setCustomProjectOpen(true);
+          setTemplateHubOpen(true);
         }}
+        onOpenDrawio={() => {
+          closeAllDrawers();
+          setDrawioOpen(true);
+        }}
+        activeWorkspaceCode={activeIndustryWorkspace?.blueprint.shortCode ?? 'AMDK'}
+        activeWorkspaceName={activeIndustryWorkspace?.blueprint.companyName ?? 'PT Aquavera Nusantara'}
         onSelectStoryboard={handleSelectStoryboard}
         onOpenScenarios={() => {
           closeAllDrawers();
@@ -1040,7 +1084,7 @@ export default function App() {
         uxMode={uxMode}
         onToggleUxMode={() => setUxMode((m) => (m === 'simple' ? 'architect' : 'simple'))}
         openActionCount={openActionCount}
-        activeScenarioCount={INDUSTRIAL_SCENARIOS.length}
+        activeScenarioCount={activeScenarios.length}
         selectedVariableCount={selectedVariableIds.length}
         activeSnapshotLabel={activeSnapshot.label}
         isHistoricalSnapshot={temporalSnapshotId !== CURRENT_SNAPSHOT_ID}
@@ -1291,6 +1335,8 @@ export default function App() {
       <ScenarioWorkbench
         open={scenariosOpen}
         activeScenarioId={activeScenarioId}
+        scenarios={activeScenarios}
+        workspaceLabel={activeIndustryWorkspace?.blueprint.shortCode ?? 'AMDK'}
         onSelectScenario={setActiveScenarioId}
         onIsolateScenarioSubgraph={handleIsolateScenarioSubgraph}
         onIsolateWithDataFlow={(scId) => {
@@ -1350,7 +1396,7 @@ export default function App() {
         open={tourOpen}
         startStep={tourStartStep}
         pausedStep={tourPausedStep}
-        scenarioCount={INDUSTRIAL_SCENARIOS.length}
+        scenarioCount={activeScenarios.length}
         entityCount={graph.nodes.length}
         onSyncSurface={handleSyncTourSurface}
         onRunEffect={(effect: TourStepEffect) => {
@@ -1518,6 +1564,30 @@ export default function App() {
       <CustomProjectDesigner
         open={customProjectOpen}
         onClose={() => setCustomProjectOpen(false)}
+      />
+
+      <TemplateHubModal
+        open={templateHubOpen}
+        activeWorkspaceId={activeWorkspaceId}
+        onSelectWorkspace={handleSelectWorkspace}
+        onOpenDrawio={() => {
+          setTemplateHubOpen(false);
+          setDrawioOpen(true);
+        }}
+        onOpenLegacyDesigner={() => {
+          setTemplateHubOpen(false);
+          setCustomProjectOpen(true);
+        }}
+        onClose={() => setTemplateHubOpen(false)}
+      />
+
+      <DrawioCanvasEditor
+        open={drawioOpen}
+        onOpenTemplates={() => {
+          setDrawioOpen(false);
+          setTemplateHubOpen(true);
+        }}
+        onClose={() => setDrawioOpen(false)}
       />
 
       <ScenarioSopModal

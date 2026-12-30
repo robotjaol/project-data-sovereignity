@@ -59,6 +59,7 @@ const KEYS = {
   customEdges: 'aquavera_custom_edges_v1',
   customDecks: 'aquavera_custom_decks_v1',
   customProjects: 'aquavera_custom_projects_v1',
+  drawioCanvases: 'aquavera_drawio_canvases_v1',
 } as const;
 
 function safeRead<T>(key: string, fallback: T): T {
@@ -145,10 +146,16 @@ export function saveCustomEdges(edges: StoredCustomEdge[]): void {
   safeWrite(KEYS.customEdges, edges);
 }
 
-export function loadJsonStore<T>(keyName: 'customDecks' | 'customProjects', fallback: T): T {
+export function loadJsonStore<T>(
+  keyName: 'customDecks' | 'customProjects' | 'drawioCanvases',
+  fallback: T
+): T {
   return safeRead<T>(KEYS[keyName], fallback);
 }
 
-export function saveJsonStore<T>(keyName: 'customDecks' | 'customProjects', value: T): void {
+export function saveJsonStore<T>(
+  keyName: 'customDecks' | 'customProjects' | 'drawioCanvases',
+  value: T
+): void {
   safeWrite(KEYS[keyName], value);
 }

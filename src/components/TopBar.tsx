@@ -18,6 +18,7 @@ import {
   Layers,
   Menu,
   Moon,
+  PenTool,
   Play,
   Presentation,
   Route,
@@ -50,6 +51,9 @@ interface TopBarProps {
   onOpenJobDesks: () => void;
   onOpenActionTracker: () => void;
   onOpenCustomProject: () => void;
+  onOpenDrawio?: () => void;
+  activeWorkspaceCode?: string;
+  activeWorkspaceName?: string;
   onSelectStoryboard: (sb: ExecutiveStoryboard) => void;
   onStartTour: () => void;
   onResetRoot: () => void;
@@ -89,6 +93,9 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenJobDesks,
   onOpenActionTracker,
   onOpenCustomProject,
+  onOpenDrawio,
+  activeWorkspaceCode,
+  activeWorkspaceName,
   onSelectStoryboard,
   onStartTour,
   onResetRoot,
@@ -193,7 +200,7 @@ export const TopBar: React.FC<TopBarProps> = ({
       }`}
     >
       {/* Zone 1: Minimal Wordmark */}
-      <div className="flex items-center gap-2.5 shrink-0">
+      <div className="flex items-center gap-2 shrink-0">
         <button
           type="button"
           onClick={onResetRoot}
@@ -202,6 +209,18 @@ export const TopBar: React.FC<TopBarProps> = ({
         >
           FACTORY
         </button>
+        {activeWorkspaceCode && activeWorkspaceCode !== 'AMDK' && (
+          <button
+            type="button"
+            data-testid="topbar-workspace-badge"
+            onClick={onOpenCustomProject}
+            title={activeWorkspaceName ? `${activeWorkspaceName} — click to switch workspace` : 'Switch workspace'}
+            className="inline-flex items-center gap-1 rounded-full bg-[#0071E3]/15 px-2.5 py-0.5 text-[10.5px] font-bold text-[#0071E3] dark:text-[#60A5FA] hover:bg-[#0071E3]/25 cursor-pointer whitespace-nowrap"
+          >
+            <span>{activeWorkspaceCode}</span>
+            <ChevronDown className="h-3 w-3 opacity-80" />
+          </button>
+        )}
         {isHistoricalSnapshot && activeSnapshotLabel && (
           <button
             type="button"
@@ -266,10 +285,19 @@ export const TopBar: React.FC<TopBarProps> = ({
               <MenuItem
                 testId="menu-explore-custom-project"
                 icon={<Layers className="h-3.5 w-3.5" />}
-                title={lang === 'id' ? 'Proyek Baru & Template' : 'Projects & Templates'}
-                subtitle={lang === 'id' ? 'Mulai dari kosong atau AMDK + 9 industri' : 'Start from blank or explore AMDK + 9 industries'}
+                title={lang === 'id' ? 'Workspace & Template (10)' : 'Workspaces & Templates (10)'}
+                subtitle={lang === 'id' ? 'Pabrik penuh SF·TF·BIZ (268–1.173 blok)' : 'Full SF·TF·BIZ factories (268–1,173 blocks)'}
                 onClick={onOpenCustomProject}
               />
+              {onOpenDrawio && (
+                <MenuItem
+                  testId="menu-explore-drawio"
+                  icon={<PenTool className="h-3.5 w-3.5" />}
+                  title={lang === 'id' ? 'Kanvas Kosong (Draw.io)' : 'Blank Canvas (Draw.io)'}
+                  subtitle={lang === 'id' ? 'Editor layar penuh, panah, grid & ekspor' : 'Full-screen shapes, connectors & auto-layout'}
+                  onClick={onOpenDrawio}
+                />
+              )}
               <div data-testid="menu-explore-storyboards" className="my-1.5 border-t border-black/[0.07] dark:border-white/[0.1] pt-2 px-2">
                 <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#6E6E73] dark:text-[#98989D]">
                   Executive Storyboards
@@ -607,7 +635,10 @@ export const TopBar: React.FC<TopBarProps> = ({
               <MenuItem icon={<Presentation className="h-3.5 w-3.5" />} title="Custom Deck" subtitle="Templates & slide editor" onClick={onOpenPresentation} />
               <MenuItem icon={<Briefcase className="h-3.5 w-3.5" />} title="Factory Job Desks" subtitle="Operator to CEO duties" onClick={onOpenJobDesks} />
               <MenuItem icon={<ClipboardList className="h-3.5 w-3.5" />} title={`Action Tracker${openActionCount ? ` (${openActionCount})` : ''}`} subtitle="Owners, due dates & status" onClick={onOpenActionTracker} />
-              <MenuItem icon={<Layers className="h-3.5 w-3.5" />} title="Projects & Templates" subtitle="Start blank or explore AMDK + 9 industries" onClick={onOpenCustomProject} />
+              <MenuItem icon={<Layers className="h-3.5 w-3.5" />} title="Workspaces & Templates" subtitle="10 full SF·TF·BIZ industry factories" onClick={onOpenCustomProject} />
+              {onOpenDrawio && (
+                <MenuItem icon={<PenTool className="h-3.5 w-3.5" />} title="Blank Canvas (Draw.io)" subtitle="Full-screen diagram editor" onClick={onOpenDrawio} />
+              )}
               <MenuItem icon={<FileText className="h-3.5 w-3.5" />} title="Executive Brief" subtitle="Printable PDF / MD / JSON" onClick={onOpenBrief} />
               <MenuItem icon={<Award className="h-3.5 w-3.5" />} title="Training Quiz" subtitle="Test your sovereignty fluency" onClick={onOpenQuiz} />
               <MenuItem icon={<Compass className="h-3.5 w-3.5" />} title={lang === 'id' ? 'Panduan Interaktif' : 'Guided Tour'} subtitle={lang === 'id' ? 'Spotlight langkah demi langkah' : 'Frameless spotlight walkthrough'} onClick={onStartTour} />

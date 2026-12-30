@@ -20,6 +20,7 @@ import type {
   EdgeRelation,
   GraphEdge,
   GraphNode,
+  IndustrialScenario,
   MachineIllustrationId,
   NodeClass,
   TerritoryId,
@@ -656,11 +657,15 @@ export function findShortestPath(
 }
 
 /** Isolate the connected investigation subgraph for a given scenario */
-export function getScenarioSubgraphIds(graph: KnowledgeGraph, scenarioId: string): Set<string> {
-  const sc = INDUSTRIAL_SCENARIOS.find((s) => s.id === scenarioId);
+export function getScenarioSubgraphIds(
+  graph: KnowledgeGraph,
+  scenarioId: string,
+  scenariosList: IndustrialScenario[] = INDUSTRIAL_SCENARIOS
+): Set<string> {
+  const sc = scenariosList.find((s) => s.id === scenarioId);
   const ids = new Set<string>();
   if (!sc) return ids;
-  ids.add(sc.id);
+  ids.add(graph.nodeMap.has(sc.id) ? sc.id : `SCNODE-${sc.id}`);
   ids.add(sc.responsibleDeptId);
   sc.contributingDeptIds.forEach((d) => ids.add(d));
   sc.equipmentIds.forEach((e) => ids.add(e));
