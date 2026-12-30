@@ -1,4 +1,5 @@
 import type { DomainClusterId, IndustrialScenario, ScenarioEngineType, ScenarioParameter, SovereigntyClass } from '../types/graph';
+import { buildExpandedDivisionScenarios } from './expandedScenarios';
 
 interface ScenarioSeedSpec {
   title: string;
@@ -2892,4 +2893,8 @@ EVERYDAY_SUPERVISOR_SCENARIOS.forEach((s) => {
     parameters: defaultParamsFor(s.engineType, idx),
   });
 });
+
+// Append 160 division-and-responsibility-level scenarios (20 per division × 8 divisions, SC-188..SC-347)
+INDUSTRIAL_SCENARIOS.push(...buildExpandedDivisionScenarios(INDUSTRIAL_SCENARIOS.length + 1));
+
 

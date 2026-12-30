@@ -789,8 +789,8 @@ export const GuidedTour: React.FC<GuidedTourProps> = ({
         />
       </svg>
 
-      {/* Bottom-left minimal chapter jumper + skip bar (never collides with TopBar or Fusion CTA) */}
-      <div className="fixed bottom-[84px] sm:bottom-6 left-5 sm:left-6 z-[72] flex flex-wrap items-center gap-x-4 gap-y-2 text-[11.5px] font-medium">
+      {/* Bottom-left minimal chapter jumper + skip bar (never collides with TopBar, Toolbar, or Fusion CTA) */}
+      <div className="fixed bottom-[84px] sm:bottom-[80px] left-5 sm:left-6 z-[72] flex flex-wrap items-center gap-x-4 gap-y-2 text-[11.5px] font-medium">
         <button
           type="button"
           data-testid="tour-skip-btn"

@@ -21,7 +21,7 @@ import { EPISTEMIC_META, SEMANTIC_CATEGORY_META } from '../engine/ontology';
 import { getVersionTimelineForNode, projectNodeAtSnapshot } from '../engine/temporalVersioning';
 import type { ClearanceLevel, SemanticRelationCategory } from '../types/graph';
 import { NODE_VISUALS, PROVENANCE_LABELS, TERRITORY_META } from '../utils/nodeVisuals';
-import type { NodeAnnotation } from '../utils/storage';
+import type { NodeAnnotation, UserExperienceMode } from '../utils/storage';
 import { MachineIcon } from './MachineIcon';
 
 interface NodeInspectorProps {
@@ -33,6 +33,7 @@ interface NodeInspectorProps {
   clearanceLevel: ClearanceLevel;
   hiddenRelationCategories: Set<SemanticRelationCategory>;
   nodeNote?: NodeAnnotation;
+  uxMode?: UserExperienceMode;
   onSaveNote?: (nodeId: string, note: NodeAnnotation | null) => void;
   onSimulateNode?: (nodeId: string) => void;
   onClose: () => void;
@@ -57,6 +58,7 @@ export const NodeInspector: React.FC<NodeInspectorProps> = ({
   clearanceLevel,
   hiddenRelationCategories,
   nodeNote,
+  uxMode = 'simple',
   onSaveNote,
   onSimulateNode,
   onClose,
@@ -308,14 +310,21 @@ export const NodeInspector: React.FC<NodeInspectorProps> = ({
 
             {/* Formal Entity Contract Grid */}
             <div className="divide-y divide-[#F1F5F9] rounded-xl border border-[#E2E8F0] px-3">
-              {[
-                ['Canonical ID', node.id],
-                ['Access Class', node.meta.classification ?? 'Internal Operational'],
-                ['Owner', node.ownership?.owner ?? 'Plant Operations'],
-                ['Steward', node.ownership?.steward ?? 'Data Engineering'],
-                ['Source System', node.sourceProvenance?.sourceSystem ?? node.meta.sourceSystem ?? 'Ontology Blueprint'],
-                ['Valid Window', `${node.temporalValidity?.validFrom ?? '2024-01-01'} – ${node.temporalValidity?.validTo ?? 'Present'} (${node.temporalValidity?.version ?? 'v2026.1'})`],
-              ].map(([k, v]) => (
+              {(uxMode === 'architect'
+                ? [
+                    ['Canonical ID', node.id],
+                    ['Access Class', node.meta.classification ?? 'Internal Operational'],
+                    ['Owner', node.ownership?.owner ?? 'Plant Operations'],
+                    ['Steward', node.ownership?.steward ?? 'Data Engineering'],
+                    ['Source System', node.sourceProvenance?.sourceSystem ?? node.meta.sourceSystem ?? 'Ontology Blueprint'],
+                    ['Valid Window', `${node.temporalValidity?.validFrom ?? '2024-01-01'} – ${node.temporalValidity?.validTo ?? 'Present'} (${node.temporalValidity?.version ?? 'v2026.1'})`],
+                  ]
+                : [
+                    ['Owner', node.ownership?.owner ?? 'Plant Operations'],
+                    ['Support Team', node.ownership?.steward ?? 'Data Engineering'],
+                    ['Source System', node.sourceProvenance?.sourceSystem ?? node.meta.sourceSystem ?? 'Ontology Blueprint'],
+                  ]
+              ).map(([k, v]) => (
                 <div key={k} className="py-1.5 flex items-center justify-between gap-2 text-[11px]">
                   <span className="text-[#64748B] shrink-0">{k}</span>
                   <span className="font-semibold text-[#0F172A] text-right truncate">{v}</span>

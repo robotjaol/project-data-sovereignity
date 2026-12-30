@@ -1,7 +1,11 @@
 import React, { useMemo, useState } from 'react';
-import { GitCompare, Layers, Play, RotateCcw, Search, X } from 'lucide-react';
+import { Activity, ArrowRight, BookOpen, Calculator, ClipboardList, Compass, GitCompare, Layers, Play, RotateCcw, Search, X } from 'lucide-react';
 import { INDUSTRIAL_SCENARIOS } from '../data/scenarios';
+import { ALL_FACTORY_DIVISIONS, RESPONSIBILITY_ORDER } from '../data/factoryJobDesks';
+import { getScenarioRoleMeta } from '../data/expandedScenarios';
+import { getMethodsForScenario } from '../engine/scenarioMethods';
 import { runScenarioCalculation } from '../engine/analyticsEngine';
+import { useLanguage } from '../context/LanguageContext';
 import type { ScenarioRunResult } from '../types/graph';
 import { DOMAIN_LABELS } from '../utils/nodeVisuals';
 
@@ -10,30 +14,85 @@ interface ScenarioWorkbenchProps {
   activeScenarioId: string | null;
   onSelectScenario: (id: string) => void;
   onIsolateScenarioSubgraph: (id: string) => void;
+  onIsolateWithDataFlow?: (id: string) => void;
+  onOpenSop?: (scenarioId: string) => void;
   onClose: () => void;
 }
+
+const SIM_TOUR_STEPS = [
+  {
+    titleEn: '1. Pick a Real Factory Problem',
+    titleId: '1. Pilih Masalah Nyata Pabrik',
+    bodyEn: 'Filter the left catalog by Division (Production, Water, QA, Maintenance, Finance) or Level (Operator → CEO). Each card is a real decision problem from the plant.',
+    bodyId: 'Filter daftar di kiri berdasarkan Divisi atau Level (Operator → CEO). Setiap kartu adalah masalah nyata di pabrik.',
+  },
+  {
+    titleEn: '2. Read the Live Headline Number',
+    titleId: '2. Baca Angka Utama & Peringatan',
+    bodyEn: 'The big number shows current severity (Nominal / Watch / Critical) plus the deterministic fingerprint ID so every replay gives the exact same audit result.',
+    bodyId: 'Angka besar menunjukkan tingkat keparahan (Nominal / Watch / Critical) beserta kode sidik jari hitung ulang agar audit transparan.',
+  },
+  {
+    titleEn: '3. Move the Sliders ("What-If")',
+    titleId: '3. Geser Slider Simulasi ("Bagaimana Jika")',
+    bodyEn: 'Test changes like alarm limits, recovery %, or downtime targets. First click "Pin Run A" to lock your baseline, then move sliders to compare Run B side by side.',
+    bodyId: 'Uji perubahan batas alarm, recovery %, atau target downtime. Klik "Pin Run A" dulu untuk kunci baseline, lalu geser slider untuk membandingkan Run B.',
+  },
+  {
+    titleEn: '4. See the 4-Tier Diagram on Canvas',
+    titleId: '4. Lihat Diagram 4-Tingkat di Kanvas',
+    bodyEn: 'Click "Isolate on Graph" to switch automatically into a zero-overlap diagram ordered from Top Responsible → Ground Responsible → Systems/Logic → Data.',
+    bodyId: 'Klik "Isolate on Graph" untuk masuk ke diagram tanpa tumpang tindih: Responsible Atas → Bawah → Sistem/Logic → Data.',
+  },
+  {
+    titleEn: '5. Understand Why Data Connects (Algorithms)',
+    titleId: '5. Pahami Kenapa Data Terhubung (Algoritma)',
+    bodyEn: 'Scroll down to "Algorithms & Why Data Connects" to see plain-language formulas, worked examples, and common traps for every connected dataset.',
+    bodyId: 'Gulir ke bagian "Algoritma & Koneksi Data" untuk melihat rumus, contoh hitungan nyata, dan jebakan umum tiap data.',
+  },
+  {
+    titleEn: '6. Walk Away With Actionable Proof',
+    titleId: '6. Ambil Output Siap Pakai (SOP / Brief)',
+    bodyEn: 'Press "SOP / Handover" to print a zero-knowledge 1-page SOP card, copy a WhatsApp Shift Handover, download a Management Brief, or create an Action Tracker task.',
+    bodyId: 'Klik "SOP / Handover" untuk mencetak SOP 1 halaman, salin Serah Terima WhatsApp, unduh Brief Manajemen, atau kirim ke Action Tracker.',
+  },
+];
 
 export const ScenarioWorkbench: React.FC<ScenarioWorkbenchProps> = ({
   open,
   activeScenarioId,
   onSelectScenario,
   onIsolateScenarioSubgraph,
+  onIsolateWithDataFlow,
+  onOpenSop,
   onClose,
 }) => {
+  const { lang } = useLanguage();
   const [query, setQuery] = useState('');
   const [domainFilter, setDomainFilter] = useState<string>('all');
+  const [divisionFilter, setDivisionFilter] = useState<string>('all');
+  const [levelFilter, setLevelFilter] = useState<string>('all');
   const [paramsMap, setParamsMap] = useState<Record<string, Record<string, number>>>({});
   const [savedRunA, setSavedRunA] = useState<Record<string, ScenarioRunResult>>({});
+  const [simGuideStep, setSimGuideStep] = useState<number | null>(null);
 
   const selected = useMemo(
     () => INDUSTRIAL_SCENARIOS.find((s) => s.id === activeScenarioId) ?? INDUSTRIAL_SCENARIOS[0],
     [activeScenarioId]
   );
 
+  const selectedRole = useMemo(() => getScenarioRoleMeta(selected), [selected]);
+  const selectedMethods = useMemo(() => getMethodsForScenario(selected), [selected]);
+
   const filteredList = useMemo(() => {
     const q = query.trim().toLowerCase();
     return INDUSTRIAL_SCENARIOS.filter((s) => {
       if (domainFilter !== 'all' && s.domain !== domainFilter) return false;
+      if (divisionFilter !== 'all' || levelFilter !== 'all') {
+        const rm = getScenarioRoleMeta(s);
+        if (divisionFilter !== 'all' && rm?.division !== divisionFilter) return false;
+        if (levelFilter !== 'all' && rm?.responsibilityLevel !== levelFilter) return false;
+      }
       if (!q) return true;
       return (
         s.id.toLowerCase().includes(q) ||
@@ -42,7 +101,7 @@ export const ScenarioWorkbench: React.FC<ScenarioWorkbenchProps> = ({
         s.question.toLowerCase().includes(q)
       );
     });
-  }, [query, domainFilter]);
+  }, [query, domainFilter, divisionFilter, levelFilter]);
 
   const currentParams = useMemo(() => {
     const defaults: Record<string, number> = {};
@@ -116,10 +175,35 @@ export const ScenarioWorkbench: React.FC<ScenarioWorkbenchProps> = ({
               <option key={d} value={d}>{DOMAIN_LABELS[d]}</option>
             ))}
           </select>
+          <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+            <select
+              value={divisionFilter}
+              onChange={(e) => setDivisionFilter(e.target.value)}
+              aria-label="Filter scenario division"
+              className="w-full border border-[#CBD5E1] bg-white px-1.5 py-1 text-[10.5px] text-[#334155] focus:border-[#0284C7] focus:outline-none"
+            >
+              <option value="all">All Divisions</option>
+              {ALL_FACTORY_DIVISIONS.map((div) => (
+                <option key={div} value={div}>{div.split(' ')[0]}</option>
+              ))}
+            </select>
+            <select
+              value={levelFilter}
+              onChange={(e) => setLevelFilter(e.target.value)}
+              aria-label="Filter responsibility level"
+              className="w-full border border-[#CBD5E1] bg-white px-1.5 py-1 text-[10.5px] text-[#334155] focus:border-[#0284C7] focus:outline-none"
+            >
+              <option value="all">All Roles</option>
+              {RESPONSIBILITY_ORDER.map((lvl) => (
+                <option key={lvl} value={lvl}>{lvl}</option>
+              ))}
+            </select>
+          </div>
         </div>
         <div className="atlas-scroll flex-1 overflow-y-auto divide-y divide-[#E2E8F0]">
           {filteredList.map((sc) => {
             const active = sc.id === selected.id;
+            const rm = getScenarioRoleMeta(sc);
             return (
               <button
                 key={sc.id}
@@ -129,8 +213,9 @@ export const ScenarioWorkbench: React.FC<ScenarioWorkbenchProps> = ({
                   active ? 'bg-white border-r-2 border-r-[#0284C7]' : 'hover:bg-white/70'
                 }`}
               >
-                <div className="text-[10px] font-mono text-[#0369A1]">
-                  {sc.id} · {sc.category}
+                <div className="flex items-center justify-between gap-1 text-[10px] font-mono text-[#0369A1]">
+                  <span className="truncate">{sc.id} · {sc.category}</span>
+                  {rm && <span className="shrink-0 text-[9px] font-sans font-semibold text-[#7C3AED]">{rm.responsibilityLevel}</span>}
                 </div>
                 <div className={`mt-0.5 text-xs leading-snug ${active ? 'font-semibold text-[#0B1B34]' : 'text-[#334155]'}`}>
                   {sc.title}
@@ -158,15 +243,46 @@ export const ScenarioWorkbench: React.FC<ScenarioWorkbenchProps> = ({
             <h1 className="mt-0.5 text-base sm:text-lg font-semibold text-[#0B1B34]">{selected.title}</h1>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              data-testid="sim-tour-btn"
+              onClick={() => setSimGuideStep(simGuideStep === null ? 0 : null)}
+              className="flex items-center gap-1 border border-[#7C3AED] bg-[#F5F3FF] px-2.5 py-1.5 text-xs font-semibold text-[#6D28D9] hover:bg-[#EDE9FE] cursor-pointer whitespace-nowrap"
+            >
+              <Compass className="h-3.5 w-3.5" />
+              {lang === 'id' ? 'Panduan Simulator' : 'Sim Guide'}
+            </button>
+            {onOpenSop && (
+              <button
+                type="button"
+                data-testid="scenario-sop-btn"
+                onClick={() => onOpenSop(selected.id)}
+                className="flex items-center gap-1 border border-[#16A34A] bg-[#F0FDF4] px-2.5 py-1.5 text-xs font-semibold text-[#15803D] hover:bg-[#DCFCE7] cursor-pointer whitespace-nowrap"
+              >
+                <ClipboardList className="h-3.5 w-3.5" />
+                {lang === 'id' ? 'SOP / Brief' : 'SOP / Brief'}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onIsolateScenarioSubgraph(selected.id)}
               className="flex items-center gap-1.5 border border-[#0284C7] bg-[#F0F9FF] px-3 py-1.5 text-xs font-medium text-[#0369A1] hover:bg-[#E0F2FE] cursor-pointer whitespace-nowrap"
             >
               <Layers className="h-3.5 w-3.5" />
-              Isolate on Graph
+              {lang === 'id' ? 'Diagram 4-Tingkat' : 'Isolate 4-Tier'}
             </button>
+            {onIsolateWithDataFlow && (
+              <button
+                type="button"
+                data-testid="scenario-trace-flow-btn"
+                onClick={() => onIsolateWithDataFlow(selected.id)}
+                className="flex items-center gap-1.5 border border-[#0071E3] bg-[#0071E3] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0062C4] cursor-pointer whitespace-nowrap"
+              >
+                <Activity className="h-3.5 w-3.5" />
+                {lang === 'id' ? 'Alur Data' : 'Data Flow'}
+              </button>
+            )}
             <button
               type="button"
               onClick={handlePinRunA}
@@ -186,13 +302,136 @@ export const ScenarioWorkbench: React.FC<ScenarioWorkbenchProps> = ({
           </div>
         </div>
 
+        {/* Inline 6-Step Brutal Simulator Guided Walkthrough */}
+        {simGuideStep !== null && (
+          <div
+            data-testid="simulator-guide-banner"
+            className="mx-5 mt-4 rounded-xl border-2 border-[#7C3AED] bg-[#F5F3FF] p-4 shadow-sm"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.12em] text-[#6D28D9]">
+                  <BookOpen className="h-3.5 w-3.5" />
+                  <span>
+                    {lang === 'id' ? 'Tur Brutal Simulator' : 'Zero-Knowledge Simulator Guide'} · {simGuideStep + 1} / {SIM_TOUR_STEPS.length}
+                  </span>
+                </div>
+                <div className="text-sm font-bold text-[#1E1B4B]">
+                  {lang === 'id' ? SIM_TOUR_STEPS[simGuideStep].titleId : SIM_TOUR_STEPS[simGuideStep].titleEn}
+                </div>
+                <p className="text-xs text-[#312E81] leading-relaxed max-w-2xl">
+                  {lang === 'id' ? SIM_TOUR_STEPS[simGuideStep].bodyId : SIM_TOUR_STEPS[simGuideStep].bodyEn}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSimGuideStep(null)}
+                className="rounded p-1 text-[#6D28D9] hover:bg-[#EDE9FE] cursor-pointer"
+                aria-label="Close simulator guide"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex gap-1">
+                {SIM_TOUR_STEPS.map((_, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => setSimGuideStep(idx)}
+                    className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                      idx === simGuideStep ? 'w-7 bg-[#6D28D9]' : 'w-2 bg-[#C4B5FD]'
+                    }`}
+                    aria-label={`Guide step ${idx + 1}`}
+                  />
+                ))}
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={simGuideStep === 0}
+                  onClick={() => setSimGuideStep((s) => Math.max(0, (s ?? 0) - 1))}
+                  className="rounded border border-[#C4B5FD] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#5B21B6] disabled:opacity-40 cursor-pointer"
+                >
+                  {lang === 'id' ? 'Sebelumnya' : 'Back'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSimGuideStep((s) => (s !== null && s < SIM_TOUR_STEPS.length - 1 ? s + 1 : null))
+                  }
+                  className="rounded bg-[#6D28D9] px-3 py-1 text-[11px] font-semibold text-white hover:bg-[#5B21B6] cursor-pointer"
+                >
+                  {simGuideStep < SIM_TOUR_STEPS.length - 1
+                    ? lang === 'id'
+                      ? 'Lanjut →'
+                      : 'Next →'
+                    : lang === 'id'
+                    ? 'Selesai'
+                    : 'Got It'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         <div className="p-5 space-y-6 max-w-[1060px]">
           {/* Question & Context */}
           <div className="border-b border-[#E2E8F0] pb-4">
+            <div className="flex flex-wrap items-center gap-2 mb-1">
+              {selectedRole && (
+                <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[#6D28D9]">
+                  {selectedRole.division} · {selectedRole.responsibilityLevel}
+                </span>
+              )}
+            </div>
             <p className="text-sm font-medium text-[#0B1B34]">{selected.question}</p>
             <p className="mt-1.5 text-xs text-[#475569]">
               {selected.industrialContext} · Trigger: {selected.triggerEvent} · Owner: {selected.dataOwnership}
             </p>
+
+            {/* 4-Stage Multi-Variable Data Flow Pipeline */}
+            <div
+              data-testid="scenario-data-flow-strip"
+              className="mt-3 grid grid-cols-1 md:grid-cols-4 gap-2"
+            >
+              <div className="rounded-lg border border-[#0071E3]/25 bg-[#0071E3]/[0.05] px-2.5 py-2">
+                <div className="flex items-center justify-between text-[9.5px] font-bold uppercase tracking-wider text-[#0071E3]">
+                  <span>01 · {lang === 'id' ? 'Sinyal & Data' : 'Signals & Data'}</span>
+                  <ArrowRight className="h-3 w-3 hidden md:block" />
+                </div>
+                <div className="mt-1 text-[10.5px] font-medium text-[#0B1B34] leading-snug">
+                  {selected.datasetIds.slice(0, 3).join(', ')}
+                </div>
+              </div>
+              <div className="rounded-lg border border-[#7C3AED]/25 bg-[#7C3AED]/[0.05] px-2.5 py-2">
+                <div className="flex items-center justify-between text-[9.5px] font-bold uppercase tracking-wider text-[#7C3AED]">
+                  <span>02 · {lang === 'id' ? 'Logika & Rumus' : 'Logic & Methods'}</span>
+                  <ArrowRight className="h-3 w-3 hidden md:block" />
+                </div>
+                <div className="mt-1 text-[10.5px] font-medium text-[#0B1B34] leading-snug">
+                  {selectedMethods.slice(0, 2).map((m) => (lang === 'id' ? m.nameId : m.name)).join(' · ')}
+                </div>
+              </div>
+              <div className="rounded-lg border border-[#D97706]/25 bg-[#D97706]/[0.05] px-2.5 py-2">
+                <div className="flex items-center justify-between text-[9.5px] font-bold uppercase tracking-wider text-[#B45309]">
+                  <span>03 · {lang === 'id' ? 'Bukti & Pemilik' : 'Proof & Owners'}</span>
+                  <ArrowRight className="h-3 w-3 hidden md:block" />
+                </div>
+                <div className="mt-1 text-[10.5px] font-medium text-[#0B1B34] leading-snug">
+                  {selected.dataOwnership}
+                  {selected.contributingDeptIds.length > 0 ? ` +${selected.contributingDeptIds.length} div` : ''}
+                </div>
+              </div>
+              <div className="rounded-lg border border-[#16A34A]/25 bg-[#16A34A]/[0.05] px-2.5 py-2">
+                <div className="flex items-center justify-between text-[9.5px] font-bold uppercase tracking-wider text-[#15803D]">
+                  <span>04 · {lang === 'id' ? 'Dampak & Keputusan' : 'Impact & Decision'}</span>
+                </div>
+                <div className="mt-1 text-[10.5px] font-medium text-[#0B1B34] leading-snug tabular-nums">
+                  {activeRun.headlineMetric.label}: {activeRun.headlineMetric.value} {activeRun.headlineMetric.unit}
+                </div>
+              </div>
+            </div>
           </div>
 
           {/* Headline Metric + Secondary Readouts */}
@@ -333,6 +572,58 @@ export const ScenarioWorkbench: React.FC<ScenarioWorkbenchProps> = ({
                   ))}
                 </ul>
               </div>
+            </div>
+          </div>
+
+          {/* Brutally Various Algorithms & Why Data Connects */}
+          <div className="border border-[#DDD6FE] bg-[#FAF8FF] p-4 space-y-3" data-testid="scenario-algorithms-panel">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="flex items-center gap-1.5 text-xs font-bold text-[#4C1D95]">
+                <Calculator className="h-4 w-4 text-[#7C3AED]" />
+                {lang === 'id'
+                  ? `Metode, Algoritma & Alasan Data Terhubung (${selectedMethods.length})`
+                  : `Algorithms, Evaluation Methods & Why Data Connects (${selectedMethods.length})`}
+              </h3>
+              <span className="text-[10.5px] text-[#6D28D9] font-medium">
+                {lang === 'id' ? 'Cara mengolah & memanfaatkan data bersama' : 'How to combine, calculate & act on linked data'}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {selectedMethods.map((m) => (
+                <div key={m.id} className="border border-[#E2E8F0] bg-white p-3.5 space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="font-bold text-xs text-[#0B1B34]">
+                      {lang === 'id' ? m.nameId : m.name}
+                    </div>
+                    <span className="shrink-0 text-[9.5px] font-semibold uppercase tracking-wide text-[#7C3AED]">
+                      {m.category}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-[#334155]">
+                    <strong className="text-[#0B1B34]">{lang === 'id' ? 'Kenapa terhubung: ' : 'Why connected: '}</strong>
+                    {lang === 'id' ? m.whyConnectedId : m.whyConnected}
+                  </div>
+                  <div className="text-[11px] text-[#475569]">
+                    <strong className="text-[#0B1B34]">{lang === 'id' ? 'Cara digabung: ' : 'How combined: '}</strong>
+                    {lang === 'id' ? m.howCombinedId : m.howCombined}
+                  </div>
+                  <div className="bg-[#F8FAFC] border border-[#E2E8F0] px-2.5 py-1.5 font-mono text-[10.5px] text-[#4C1D95]">
+                    {m.formula}
+                  </div>
+                  <div className="text-[10.5px] text-[#0F766E]">
+                    <strong>{lang === 'id' ? 'Contoh nyata: ' : 'Worked example: '}</strong>
+                    {m.workedExample}
+                  </div>
+                  <div className="text-[10.5px] text-[#0369A1]">
+                    <strong>{lang === 'id' ? 'Manfaat bisnis: ' : 'Business use: '}</strong>
+                    {lang === 'id' ? m.businessUseId : m.businessUse}
+                  </div>
+                  <div className="text-[10px] text-[#9A3412]">
+                    <strong>{lang === 'id' ? 'Jebakan umum: ' : 'Pitfall: '}</strong>
+                    {m.pitfall}
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
 

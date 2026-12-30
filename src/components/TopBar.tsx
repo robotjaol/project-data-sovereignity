@@ -5,7 +5,9 @@ import {
   BarChart3,
   BookMarked,
   BookOpen,
+  Briefcase,
   ChevronDown,
+  ClipboardList,
   Compass,
   FileText,
   GitCompare,
@@ -13,6 +15,7 @@ import {
   HelpCircle,
   History,
   Keyboard,
+  Layers,
   Menu,
   Moon,
   Play,
@@ -26,6 +29,7 @@ import {
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { EXECUTIVE_STORYBOARDS, type ExecutiveStoryboard } from '../engine/rippleSimulator';
+import type { UserExperienceMode } from '../utils/storage';
 
 interface TopBarProps {
   onOpenSearch: () => void;
@@ -43,11 +47,17 @@ interface TopBarProps {
   onOpenQuiz: () => void;
   onOpenBrief: () => void;
   onOpenPresentation: () => void;
+  onOpenJobDesks: () => void;
+  onOpenActionTracker: () => void;
+  onOpenCustomProject: () => void;
   onSelectStoryboard: (sb: ExecutiveStoryboard) => void;
   onStartTour: () => void;
   onResetRoot: () => void;
   darkMode: boolean;
   onToggleDarkMode: () => void;
+  uxMode: UserExperienceMode;
+  onToggleUxMode: () => void;
+  openActionCount?: number;
   activeScenarioCount: number;
   selectedVariableCount: number;
   activeSnapshotLabel?: string;
@@ -76,11 +86,17 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenQuiz,
   onOpenBrief,
   onOpenPresentation,
+  onOpenJobDesks,
+  onOpenActionTracker,
+  onOpenCustomProject,
   onSelectStoryboard,
   onStartTour,
   onResetRoot,
   darkMode,
   onToggleDarkMode,
+  uxMode,
+  onToggleUxMode,
+  openActionCount = 0,
   activeScenarioCount,
   selectedVariableCount,
   activeSnapshotLabel,
@@ -247,6 +263,13 @@ export const TopBar: React.FC<TopBarProps> = ({
                 subtitle={lang === 'id' ? 'Langkah cepat memahami graph pabrik' : 'Walkthrough from raw PLC to EBITDA'}
                 onClick={onStartTour}
               />
+              <MenuItem
+                testId="menu-explore-custom-project"
+                icon={<Layers className="h-3.5 w-3.5" />}
+                title={lang === 'id' ? 'Proyek Baru & Template' : 'Projects & Templates'}
+                subtitle={lang === 'id' ? 'Mulai dari kosong atau AMDK + 9 industri' : 'Start from blank or explore AMDK + 9 industries'}
+                onClick={onOpenCustomProject}
+              />
               <div data-testid="menu-explore-storyboards" className="my-1.5 border-t border-black/[0.07] dark:border-white/[0.1] pt-2 px-2">
                 <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#6E6E73] dark:text-[#98989D]">
                   Executive Storyboards
@@ -298,14 +321,14 @@ export const TopBar: React.FC<TopBarProps> = ({
                 onClick={onOpenQuiz}
                 accent
               />
+              <MenuItem
+                testId="open-jobdesks-menu-item"
+                icon={<Briefcase className="h-3.5 w-3.5" />}
+                title={lang === 'id' ? 'Job Desk Industri Pabrik' : 'Factory Job Desks'}
+                subtitle={lang === 'id' ? 'Tugas harian, KPI & eskalasi (Operator–CEO)' : 'Daily routines, KPIs & triggers (Operator–CEO)'}
+                onClick={onOpenJobDesks}
+              />
               <div data-testid="menu-knowledge-refs">
-                <MenuItem
-                  testId="menu-knowledge-dictionary"
-                  icon={<BookOpen className="h-3.5 w-3.5" />}
-                  title={lang === 'id' ? 'Kamus Variabel' : 'Data Dictionary'}
-                  subtitle={lang === 'id' ? 'Definisi unit, tag PLC, dan sumber canonical' : 'Canonical signals, units & lineage'}
-                  onClick={onOpenDictionary}
-                />
                 <MenuItem
                   testId="menu-knowledge-glossary"
                   icon={<BookMarked className="h-3.5 w-3.5" />}
@@ -313,13 +336,24 @@ export const TopBar: React.FC<TopBarProps> = ({
                   subtitle={lang === 'id' ? 'Istilah teknis pabrik & bisnis' : 'Plain-language industrial terms'}
                   onClick={onOpenGlossary}
                 />
-                <MenuItem
-                  testId="menu-knowledge-audit"
-                  icon={<ShieldCheck className={`h-3.5 w-3.5 ${integrityErrorCount > 0 ? 'text-[#DC2626]' : ''}`} />}
-                  title="Ontology Audit"
-                  subtitle={lang === 'id' ? 'Cek integritas, versi temporal & laporan uji' : 'Integrity checks, snapshots & acceptance'}
-                  onClick={onOpenOntology}
-                />
+                {uxMode === 'architect' && (
+                  <>
+                    <MenuItem
+                      testId="menu-knowledge-dictionary"
+                      icon={<BookOpen className="h-3.5 w-3.5" />}
+                      title={lang === 'id' ? 'Kamus Variabel' : 'Data Dictionary'}
+                      subtitle={lang === 'id' ? 'Definisi unit, tag PLC, dan sumber canonical' : 'Canonical signals, units & lineage'}
+                      onClick={onOpenDictionary}
+                    />
+                    <MenuItem
+                      testId="menu-knowledge-audit"
+                      icon={<ShieldCheck className={`h-3.5 w-3.5 ${integrityErrorCount > 0 ? 'text-[#DC2626]' : ''}`} />}
+                      title="Ontology Audit"
+                      subtitle={lang === 'id' ? 'Cek integritas, versi temporal & laporan uji' : 'Integrity checks, snapshots & acceptance'}
+                      onClick={onOpenOntology}
+                    />
+                  </>
+                )}
               </div>
             </div>
           )}
@@ -364,6 +398,13 @@ export const TopBar: React.FC<TopBarProps> = ({
               />
               <div data-testid="menu-synthesize-reports">
                 <MenuItem
+                  testId="open-actions-menu-item"
+                  icon={<ClipboardList className="h-3.5 w-3.5" />}
+                  title={`${lang === 'id' ? 'Action Tracker' : 'Action Tracker'}${openActionCount > 0 ? ` (${openActionCount})` : ''}`}
+                  subtitle={lang === 'id' ? 'Daftar tindak lanjut, PIC, tenggat & status' : 'Owners, deadlines, status & CSV export'}
+                  onClick={onOpenActionTracker}
+                />
+                <MenuItem
                   testId="open-brief-menu-item"
                   icon={<FileText className="h-3.5 w-3.5" />}
                   title={lang === 'id' ? 'Brief Eksekutif (PDF/MD)' : 'Executive Decision Brief'}
@@ -373,8 +414,8 @@ export const TopBar: React.FC<TopBarProps> = ({
                 <MenuItem
                   testId="open-present-menu-item"
                   icon={<Presentation className="h-3.5 w-3.5" />}
-                  title={lang === 'id' ? 'Mode Presentasi Direksi' : 'Boardroom Presentation'}
-                  subtitle={lang === 'id' ? 'Slide layar penuh lintas insight utama' : 'Full-screen slide-by-slide executive deck'}
+                  title={lang === 'id' ? 'Custom Deck Presentasi' : 'Custom Presentation Builder'}
+                  subtitle={lang === 'id' ? '5 template + editor slide kustom' : '5 templates, edit slides & export'}
                   onClick={onOpenPresentation}
                 />
               </div>
@@ -434,8 +475,27 @@ export const TopBar: React.FC<TopBarProps> = ({
           <Search className="h-3.5 w-3.5" />
         </button>
 
-        {/* Utilities Cluster (Theme · EN/ID · Tour · Shortcuts) */}
+        {/* Utilities Cluster (Mode · Theme · EN/ID · Tour · Shortcuts) */}
         <div data-testid="topbar-utilities-group" className="flex items-center gap-1.5 sm:gap-2">
+          {/* Simple vs Architect Mode Toggle */}
+          <button
+            type="button"
+            data-testid="ux-mode-toggle-btn"
+            onClick={onToggleUxMode}
+            title={
+              uxMode === 'simple'
+                ? 'Simple Mode active — click for Architect Mode'
+                : 'Architect Mode active — click for Simple Mode'
+            }
+            className={`hidden xl:inline-flex items-center rounded-full px-2.5 h-8 text-[10.5px] font-semibold ring-1 transition-all cursor-pointer whitespace-nowrap ${
+              uxMode === 'architect'
+                ? 'bg-[#7C3AED]/15 text-[#6D28D9] dark:text-[#C4B5FD] ring-[#7C3AED]/30'
+                : 'apple-glass text-[#424245] dark:text-[#D1D1D6] ring-black/[0.08] dark:ring-white/[0.12]'
+            }`}
+          >
+            {uxMode === 'simple' ? (lang === 'id' ? 'Simpel' : 'Simple') : 'Architect'}
+          </button>
+
           {/* Dark / Light Mode Toggle */}
           <button
             type="button"
@@ -544,12 +604,25 @@ export const TopBar: React.FC<TopBarProps> = ({
             <div data-testid="mobile-menu-dropdown" className="absolute right-0 mt-2.5 w-[272px] max-h-[75vh] overflow-y-auto rounded-2xl apple-glass p-2 shadow-[0_24px_64px_rgba(0,0,0,0.28)] ring-1 ring-black/[0.08] dark:ring-white/[0.12] apple-sheet-in z-50 space-y-1">
               <MenuItem icon={<Sparkles className="h-3.5 w-3.5" />} title="Fusion Engine" subtitle="Cascades, collisions & SPOFs" onClick={onOpenFusion} accent />
               <MenuItem icon={<Activity className="h-3.5 w-3.5" />} title="Ripple Simulator" subtitle="Multi-hop failure waves" onClick={onOpenRipple} danger />
-              <MenuItem icon={<Presentation className="h-3.5 w-3.5" />} title="Boardroom Deck" subtitle="Slide-by-slide presentation" onClick={onOpenPresentation} />
+              <MenuItem icon={<Presentation className="h-3.5 w-3.5" />} title="Custom Deck" subtitle="Templates & slide editor" onClick={onOpenPresentation} />
+              <MenuItem icon={<Briefcase className="h-3.5 w-3.5" />} title="Factory Job Desks" subtitle="Operator to CEO duties" onClick={onOpenJobDesks} />
+              <MenuItem icon={<ClipboardList className="h-3.5 w-3.5" />} title={`Action Tracker${openActionCount ? ` (${openActionCount})` : ''}`} subtitle="Owners, due dates & status" onClick={onOpenActionTracker} />
+              <MenuItem icon={<Layers className="h-3.5 w-3.5" />} title="Projects & Templates" subtitle="Start blank or explore AMDK + 9 industries" onClick={onOpenCustomProject} />
               <MenuItem icon={<FileText className="h-3.5 w-3.5" />} title="Executive Brief" subtitle="Printable PDF / MD / JSON" onClick={onOpenBrief} />
               <MenuItem icon={<Award className="h-3.5 w-3.5" />} title="Training Quiz" subtitle="Test your sovereignty fluency" onClick={onOpenQuiz} />
               <MenuItem icon={<Compass className="h-3.5 w-3.5" />} title={lang === 'id' ? 'Panduan Interaktif' : 'Guided Tour'} subtitle={lang === 'id' ? 'Spotlight langkah demi langkah' : 'Frameless spotlight walkthrough'} onClick={onStartTour} />
               <MenuItem icon={<Route className="h-3.5 w-3.5" />} title={`Hyper Guide (${activeScenarioCount})`} subtitle="Cross-division flows" onClick={onOpenHyperGuide} />
               <MenuItem icon={<Play className="h-3.5 w-3.5" />} title="Scenario Lab" subtitle="Deterministic calculations" onClick={onOpenScenarios} />
+              <div className="flex items-center justify-between px-3 py-2 border-t border-black/[0.07] dark:border-white/[0.1]">
+                <span className="text-[11px] font-medium text-[#6E6E73] dark:text-[#98989D]">View Mode</span>
+                <button
+                  type="button"
+                  onClick={onToggleUxMode}
+                  className="rounded-full bg-black/[0.06] dark:bg-white/[0.1] px-2.5 py-0.5 text-[11px] font-semibold"
+                >
+                  {uxMode === 'simple' ? 'Simple' : 'Architect'}
+                </button>
+              </div>
               <div className="flex items-center justify-between px-3 py-2 border-t border-black/[0.07] dark:border-white/[0.1]">
                 <span className="text-[11px] font-medium text-[#6E6E73] dark:text-[#98989D]">Language</span>
                 <div className="flex rounded-full bg-black/[0.06] dark:bg-white/[0.1] p-0.5">

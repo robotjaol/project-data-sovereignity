@@ -1,18 +1,23 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ActionTrackerModal } from './components/ActionTrackerModal';
 import { AnalyticsStudio } from './components/AnalyticsStudio';
-import { BoardroomPresentation } from './components/BoardroomPresentation';
 import { CommandPalette } from './components/CommandPalette';
+import { CustomPresentationBuilder } from './components/CustomPresentationBuilder';
+import { CustomProjectDesigner } from './components/CustomProjectDesigner';
 import { ExecutiveBriefModal } from './components/ExecutiveBriefModal';
 import { FilterPanel } from './components/FilterPanel';
 import { GlossaryModal } from './components/GlossaryModal';
 import { GraphCanvas, type LayoutMode, type TruncatedParentInfo } from './components/GraphCanvas';
 import { GuidedTour, type GuidedTourSurfaceState, type TourStepEffect } from './components/GuidedTour';
 import { HyperGuideView } from './components/HyperGuideView';
+import { JobDeskModal } from './components/JobDeskModal';
 import { KeyboardShortcutsModal } from './components/KeyboardShortcutsModal';
+import { LiveAddAssetModal } from './components/LiveAddAssetModal';
 import { NodeInspector } from './components/NodeInspector';
 import { OntologyConsole } from './components/OntologyConsole';
 import { CompareNodesModal, PathFinderModal } from './components/PathAndCompareModal';
 import { RippleSimulatorPanel } from './components/RippleSimulatorPanel';
+import { ScenarioSopModal } from './components/ScenarioSopModal';
 import { ScenarioWorkbench } from './components/ScenarioWorkbench';
 import { SovereigntyFusionModal } from './components/SovereigntyFusionModal';
 import { ToolbarControls } from './components/ToolbarControls';
@@ -21,6 +26,7 @@ import { TrainingQuizModal } from './components/TrainingQuizModal';
 import { VariableDictionary } from './components/VariableDictionary';
 import { WelcomeLoader } from './components/WelcomeLoader';
 import type { HeatmapMode } from './engine/heatmapMetrics';
+import type { CorrelationFilterMode, DiagramLayoutType } from './engine/scenarioNetworkLayout';
 import {
   runRippleSimulation,
   type ExecutiveStoryboard,
@@ -34,17 +40,23 @@ import {
   type ExecutiveBriefData,
 } from './utils/executiveExport';
 import {
+  loadCustomEdges,
   loadNodeNotes,
   loadQuizStats,
   loadRemediationActions,
   loadTheme,
+  loadUxMode,
+  saveCustomEdges,
   saveNodeNotes,
   saveQuizStats,
   saveRemediationActions,
   saveTheme,
+  saveUxMode,
   type NodeAnnotation,
   type QuizStats,
   type RemediationAction,
+  type StoredCustomEdge,
+  type UserExperienceMode,
 } from './utils/storage';
 import {
   ROOT_ID,
@@ -82,10 +94,24 @@ export default function App() {
   // Load persisted workspace preferences & dynamically registered custom entities
   const persisted = useMemo(() => loadPersistedGraphState(), []);
   const [customEntities, setCustomEntities] = useState<CustomEntityInput[]>(() => loadCustomEntities());
+  const [customEdges, setCustomEdges] = useState<StoredCustomEdge[]>(() => loadCustomEdges());
   const [savedSessions, setSavedSessions] = useState<SavedExplorationSession[]>(() => loadSavedSessions());
 
-  // Live canonical KnowledgeGraph incorporating any dynamically registered custom entities
-  const graph = useMemo(() => buildKnowledgeGraph(customEntities), [customEntities]);
+  // Live canonical KnowledgeGraph incorporating any dynamically registered custom entities & edges
+  const graph = useMemo(
+    () =>
+      buildKnowledgeGraph(
+        customEntities,
+        customEdges.map((e) => ({
+          id: e.id,
+          source: e.source,
+          target: e.target,
+          relation: e.relation as any,
+          detail: e.detail,
+        }))
+      ),
+    [customEntities, customEdges]
+  );
   const integrityQuick = useMemo(() => runGraphIntegrityAudit(graph), [graph]);
 
   // Workspace state (survives reloads via localStorage, starts cleanly at FACTORY -> 3 territories when fresh)
@@ -155,6 +181,9 @@ export default function App() {
 
   // Next-gen executive suite state (persisted in localStorage)
   const [darkMode, setDarkMode] = useState<boolean>(() => loadTheme() === 'dark');
+  const [uxMode, setUxMode] = useState<UserExperienceMode>(() => loadUxMode());
+  const [diagramLayoutType, setDiagramLayoutType] = useState<DiagramLayoutType>('tiered');
+  const [correlationFilter, setCorrelationFilter] = useState<CorrelationFilterMode>('all');
   const [heatmapMode, setHeatmapMode] = useState<HeatmapMode>('off');
   const [hiddenEdgeFamilies, setHiddenEdgeFamilies] = useState<Set<'spawns' | 'chain' | 'yields' | 'proves'>>(
     () => new Set()
@@ -176,6 +205,11 @@ export default function App() {
   const [briefData, setBriefData] = useState<ExecutiveBriefData | null>(null);
   const [quizOpen, setQuizOpen] = useState(false);
   const [presentOpen, setPresentOpen] = useState(false);
+  const [jobDesksOpen, setJobDesksOpen] = useState(false);
+  const [actionTrackerOpen, setActionTrackerOpen] = useState(false);
+  const [customProjectOpen, setCustomProjectOpen] = useState(false);
+  const [sopScenarioId, setSopScenarioId] = useState<string | null>(null);
+  const [addAssetModalOpen, setAddAssetModalOpen] = useState(false);
   const [showWelcome, setShowWelcome] = useState(true);
 
   const fusionReport = useMemo(() => runSovereigntyFusion(graph), [graph]);
@@ -184,6 +218,14 @@ export default function App() {
     document.documentElement.classList.toggle('dark', darkMode);
     saveTheme(darkMode ? 'dark' : 'light');
   }, [darkMode]);
+
+  useEffect(() => {
+    saveUxMode(uxMode);
+  }, [uxMode]);
+
+  useEffect(() => {
+    saveCustomEdges(customEdges);
+  }, [customEdges]);
 
   useEffect(() => {
     saveNodeNotes(nodeNotes);
@@ -400,6 +442,11 @@ export default function App() {
     setQuizOpen(false);
     setBriefOpen(false);
     setPresentOpen(false);
+    setJobDesksOpen(false);
+    setActionTrackerOpen(false);
+    setCustomProjectOpen(false);
+    setSopScenarioId(null);
+    setAddAssetModalOpen(false);
   }, []);
 
   const handleResumeTour = useCallback(() => {
@@ -434,6 +481,42 @@ export default function App() {
   const handleUpdateRemediation = useCallback((key: string, nextAction: RemediationAction) => {
     setRemediationActions((prev) => ({ ...prev, [key]: nextAction }));
   }, []);
+
+  const handleDeleteRemediation = useCallback((key: string) => {
+    setRemediationActions((prev) => {
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  }, []);
+
+  const handleAddActionFromSop = useCallback(
+    (payload: { title: string; owner: string; division: string; linkedId: string; note: string }) => {
+      const due = new Date();
+      due.setDate(due.getDate() + 3);
+      const key = `ACT-${payload.linkedId}-${Date.now().toString().slice(-4)}`;
+      setRemediationActions((prev) => ({
+        ...prev,
+        [key]: {
+          status: 'open',
+          owner: payload.owner,
+          dueDate: due.toISOString().slice(0, 10),
+          note: payload.note,
+          updatedAt: new Date().toISOString(),
+          title: payload.title,
+          priority: 'high',
+          linkedId: payload.linkedId,
+          division: payload.division,
+        },
+      }));
+    },
+    []
+  );
+
+  const openActionCount = useMemo(
+    () => Object.values(remediationActions).filter((a) => a.status !== 'mitigated').length,
+    [remediationActions]
+  );
 
   const handleRunRipple = useCallback(
     (origin?: string, fault?: FaultType, sev?: number, hops?: number) => {
@@ -688,7 +771,7 @@ export default function App() {
       setIsolatedSet(set);
       setHighlightedPath({ nodeIds: valid, edgeIds });
       setIsolationLabel(label);
-      setSelectedNodeId(valid[0]);
+      setSelectedNodeId(null);
       setTimeout(() => fireZoom('fit'), 120);
     },
     [graph, closeAllDrawers, fireZoom]
@@ -923,6 +1006,18 @@ export default function App() {
           closeAllDrawers();
           setPresentOpen(true);
         }}
+        onOpenJobDesks={() => {
+          closeAllDrawers();
+          setJobDesksOpen(true);
+        }}
+        onOpenActionTracker={() => {
+          closeAllDrawers();
+          setActionTrackerOpen(true);
+        }}
+        onOpenCustomProject={() => {
+          closeAllDrawers();
+          setCustomProjectOpen(true);
+        }}
         onSelectStoryboard={handleSelectStoryboard}
         onOpenScenarios={() => {
           closeAllDrawers();
@@ -942,6 +1037,9 @@ export default function App() {
         onResetRoot={handleResetRoot}
         darkMode={darkMode}
         onToggleDarkMode={() => setDarkMode((d) => !d)}
+        uxMode={uxMode}
+        onToggleUxMode={() => setUxMode((m) => (m === 'simple' ? 'architect' : 'simple'))}
+        openActionCount={openActionCount}
         activeScenarioCount={INDUSTRIAL_SCENARIOS.length}
         selectedVariableCount={selectedVariableIds.length}
         activeSnapshotLabel={activeSnapshot.label}
@@ -961,10 +1059,12 @@ export default function App() {
           activeTerritory={activeTerritory}
           focusMode={focusMode}
           isolatedSet={isolatedSet}
+          isolationLabel={isolationLabel}
           highlightedPath={highlightedPath}
           layoutMode={layoutMode}
           showCrossEdges={showCrossEdges}
           showDataFlowOverlay={showDataFlowOverlay}
+          onToggleDataFlow={() => setShowDataFlowOverlay((v) => !v)}
           showLegend={showLegend}
           zenMode={zenMode}
           filterOpen={filterOpen || rippleOpen}
@@ -972,6 +1072,15 @@ export default function App() {
           hiddenRelationCategories={hiddenRelationCategories}
           hiddenEdgeFamilies={hiddenEdgeFamilies}
           onToggleEdgeFamily={handleToggleEdgeFamily}
+          diagramLayoutType={diagramLayoutType}
+          onChangeDiagramLayout={(next) => {
+            setDiagramLayoutType(next);
+            setTimeout(() => fireZoom('fit'), 120);
+          }}
+          correlationFilter={correlationFilter}
+          onChangeCorrelationFilter={setCorrelationFilter}
+          onOpenAddAssetModal={() => setAddAssetModalOpen(true)}
+          onOpenSop={(scId) => setSopScenarioId(scId)}
           heatmapMode={heatmapMode}
           rippleResult={rippleResult}
           nodeNotes={nodeNotes}
@@ -1082,6 +1191,7 @@ export default function App() {
         clearanceLevel={clearanceLevel}
         hiddenRelationCategories={hiddenRelationCategories}
         nodeNote={selectedNodeId ? nodeNotes[selectedNodeId] : undefined}
+        uxMode={uxMode}
         onSaveNote={handleSaveNodeNote}
         onSimulateNode={(id) => {
           setFilterOpen(false);
@@ -1116,6 +1226,7 @@ export default function App() {
         }}
         onHighlightChainOnGraph={handleHighlightChainOnGraph}
         onRunInWorkbench={handleOpenScenario}
+        onOpenSop={(scId) => setSopScenarioId(scId)}
         onClose={() => setHyperGuideOpen(false)}
       />
 
@@ -1182,6 +1293,11 @@ export default function App() {
         activeScenarioId={activeScenarioId}
         onSelectScenario={setActiveScenarioId}
         onIsolateScenarioSubgraph={handleIsolateScenarioSubgraph}
+        onIsolateWithDataFlow={(scId) => {
+          setShowDataFlowOverlay(true);
+          handleIsolateScenarioSubgraph(scId);
+        }}
+        onOpenSop={(scId) => setSopScenarioId(scId)}
         onClose={() => setScenariosOpen(false)}
       />
 
@@ -1363,7 +1479,7 @@ export default function App() {
         onClose={() => setQuizOpen(false)}
       />
 
-      <BoardroomPresentation
+      <CustomPresentationBuilder
         open={presentOpen}
         report={fusionReport}
         actions={remediationActions}
@@ -1375,6 +1491,49 @@ export default function App() {
           }
         }}
         onClose={() => setPresentOpen(false)}
+      />
+
+      <JobDeskModal
+        open={jobDesksOpen}
+        onJumpToDept={(deptId) => {
+          setJobDesksOpen(false);
+          handleInspectNode(deptId);
+          setTimeout(() => fireZoom('center', deptId), 120);
+        }}
+        onOpenScenario={(scId) => {
+          setJobDesksOpen(false);
+          handleOpenScenario(scId);
+        }}
+        onClose={() => setJobDesksOpen(false)}
+      />
+
+      <ActionTrackerModal
+        open={actionTrackerOpen}
+        actions={remediationActions}
+        onUpsert={handleUpdateRemediation}
+        onDelete={handleDeleteRemediation}
+        onClose={() => setActionTrackerOpen(false)}
+      />
+
+      <CustomProjectDesigner
+        open={customProjectOpen}
+        onClose={() => setCustomProjectOpen(false)}
+      />
+
+      <ScenarioSopModal
+        open={sopScenarioId !== null}
+        scenarioId={sopScenarioId}
+        onAddActionItem={handleAddActionFromSop}
+        onClose={() => setSopScenarioId(null)}
+      />
+
+      <LiveAddAssetModal
+        open={addAssetModalOpen}
+        graph={graph}
+        defaultParentId={selectedNodeId ?? 'ZONE-SHOP-FLOOR'}
+        onAddEntity={handleRegisterEntity}
+        onAddEdge={(edge) => setCustomEdges((prev) => [...prev, edge])}
+        onClose={() => setAddAssetModalOpen(false)}
       />
 
       {showWelcome && <WelcomeLoader onFinish={() => setShowWelcome(false)} />}

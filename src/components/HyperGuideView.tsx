@@ -4,6 +4,7 @@ import {
   ArrowRight,
   ChevronLeft,
   ChevronRight,
+  ClipboardList,
   Compass,
   ExternalLink,
   GitBranch,
@@ -13,6 +14,10 @@ import {
   X,
 } from 'lucide-react';
 import type { KnowledgeGraph } from '../data/graphBuilder';
+import { INDUSTRIAL_SCENARIOS } from '../data/scenarios';
+import { getScenarioRoleMeta } from '../data/expandedScenarios';
+import { getMethodsForScenario } from '../engine/scenarioMethods';
+import { useLanguage } from '../context/LanguageContext';
 import {
   buildHyperGuideFlow,
   filterManagementQuestions,
@@ -29,6 +34,7 @@ interface HyperGuideViewProps {
   onJumpToGraphNode: (nodeId: string) => void;
   onHighlightChainOnGraph: (nodeIds: string[], label: string) => void;
   onRunInWorkbench: (scenarioId: string) => void;
+  onOpenSop?: (scenarioId: string) => void;
   onClose: () => void;
 }
 
@@ -54,12 +60,14 @@ export const HyperGuideView: React.FC<HyperGuideViewProps> = ({
   onJumpToGraphNode,
   onHighlightChainOnGraph,
   onRunInWorkbench,
+  onOpenSop,
   onClose,
 }) => {
+  const { lang } = useLanguage();
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('all');
   const [selectedBlockId, setSelectedBlockId] = useState<string | null>(null);
-  const [guideTab, setGuideTab] = useState<'brief' | 'steps' | 'data' | 'decision'>('brief');
+  const [guideTab, setGuideTab] = useState<'brief' | 'steps' | 'methods' | 'data' | 'decision'>('brief');
   const [tourStepIdx, setTourStepIdx] = useState(0);
   const [zoom, setZoom] = useState(0.7);
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -72,6 +80,8 @@ export const HyperGuideView: React.FC<HyperGuideViewProps> = ({
     () => buildHyperGuideFlow(graph, activeQuestionId),
     [graph, activeQuestionId]
   );
+  const roleMeta = useMemo(() => getScenarioRoleMeta(flow.scenario), [flow.scenario]);
+  const scenarioMethods = useMemo(() => getMethodsForScenario(flow.scenario), [flow.scenario]);
 
   const activeIndex = useMemo(
     () => Math.max(0, filteredQuestions.findIndex((q) => q.id === activeQuestionId)),
@@ -105,21 +115,23 @@ export const HyperGuideView: React.FC<HyperGuideViewProps> = ({
     setSelectedBlockId(flow.blocks[next]?.id ?? null);
   };
 
+  const totalScenarios = INDUSTRIAL_SCENARIOS.length;
+
   return (
     <div
       data-testid="hyper-guide-view"
       role="dialog"
-      aria-label="Hyper Guide Tour — 100 Management Questions Block Network"
+      aria-label={`Hyper Guide Tour — ${totalScenarios} Management Questions Block Network`}
       className="fixed inset-0 top-13 z-40 flex bg-[#F4F6F9] text-[#0F172A]"
     >
-      {/* Left Rail: 100 Management Questions Catalog */}
+      {/* Left Rail: Management Questions Catalog */}
       {sidebarOpen && (
         <aside className="hidden md:flex w-[240px] shrink-0 flex-col border-r border-[#D8E0E8] bg-[#E9EDF2]">
           <div className="border-b border-[#D8E0E8] p-3 space-y-2">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5 text-xs font-bold text-[#0F172A]">
                 <Compass className="h-3.5 w-3.5 text-[#0284C7]" />
-                <span>100 Management Questions</span>
+                <span>{totalScenarios} Management Questions</span>
               </div>
               <button
                 type="button"
@@ -137,7 +149,7 @@ export const HyperGuideView: React.FC<HyperGuideViewProps> = ({
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search planning, OEE, cost, RO…"
-                aria-label="Filter 100 management questions"
+                aria-label={`Filter ${totalScenarios} management questions`}
                 className="w-full rounded-lg border border-[#CBD5E1] bg-white pl-8 pr-2.5 py-1.5 text-[11.5px] focus:border-[#0284C7] focus:outline-none"
               />
             </div>
@@ -147,7 +159,7 @@ export const HyperGuideView: React.FC<HyperGuideViewProps> = ({
               onChange={(e) => setCategory(e.target.value)}
               className="w-full rounded-lg border border-[#CBD5E1] bg-white px-2 py-1 text-[11px] font-medium focus:border-[#0284C7] focus:outline-none"
             >
-              <option value="all">All Categories (100)</option>
+              <option value="all">All Categories ({totalScenarios})</option>
               {categories.map((c) => (
                 <option key={c} value={c}>{c}</option>
               ))}
@@ -197,8 +209,14 @@ export const HyperGuideView: React.FC<HyperGuideViewProps> = ({
               </button>
             )}
             <div className="min-w-0">
-              <div className="flex items-center gap-2 text-[11px] text-[#64748B]">
+              <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#64748B]">
                 <span className="font-bold text-[#0F172A]">Hyper Guide Flow</span>
+                {roleMeta && (
+                  <>
+                    <span>·</span>
+                    <span className="font-semibold text-[#7C3AED]">{roleMeta.responsibilityLevel}</span>
+                  </>
+                )}
                 <span>·</span>
                 <span className="tabular-nums">{flow.blocks.length} nodes · {flow.edges.length} links · {flow.criticalBlockIds.length} critical path</span>
               </div>
@@ -209,6 +227,16 @@ export const HyperGuideView: React.FC<HyperGuideViewProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            {onOpenSop && (
+              <button
+                type="button"
+                onClick={() => onOpenSop(flow.scenario.id)}
+                className="flex items-center gap-1 rounded-lg border border-[#16A34A] bg-[#F0FDF4] px-2.5 py-1.5 text-[11px] font-semibold text-[#15803D] hover:bg-[#DCFCE7] cursor-pointer"
+              >
+                <ClipboardList className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">SOP / Brief</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -298,26 +326,37 @@ export const HyperGuideView: React.FC<HyperGuideViewProps> = ({
                     <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#C2410C" />
                   </marker>
                 </defs>
-                {flow.edges.map((e) => {
+                {flow.edges.map((e, edgeIdx) => {
                   const s = flow.blocks.find((b) => b.id === e.sourceId);
                   const t = flow.blocks.find((b) => b.id === e.targetId);
                   if (!s || !t) return null;
                   const sp = blockPos(s);
                   const tp = blockPos(t);
                   const x1 = sp.x + COL_W;
-                  const y1 = sp.y + CARD_H / 2;
+                  const y1 = sp.y + CARD_H / 2 + ((edgeIdx % 3) - 1) * 8;
                   const x2 = tp.x;
-                  const y2 = tp.y + CARD_H / 2;
-                  const dx = x2 - x1;
-                  const c1x = x1 + Math.max(36, dx * 0.45);
-                  const c2x = x2 - Math.max(36, dx * 0.45);
-                  const mx = (x1 + x2) / 2;
+                  const y2 = tp.y + CARD_H / 2 + ((edgeIdx % 3) - 1) * 8;
+                  const sameGapEdges = flow.edges.filter((other) => {
+                    const os = flow.blocks.find((b) => b.id === other.sourceId);
+                    const ot = flow.blocks.find((b) => b.id === other.targetId);
+                    return os?.stageIndex === s.stageIndex && ot?.stageIndex === t.stageIndex;
+                  });
+                  const laneIdx = sameGapEdges.findIndex((o) => o.id === e.id);
+                  const laneCount = Math.max(1, sameGapEdges.length);
+                  const elbowX = x1 + 10 + ((laneIdx + 0.5) / laneCount) * Math.max(16, COL_GAP - 20);
+                  const r = Math.min(8, Math.abs(y2 - y1) / 2);
+                  const dyDir = y2 >= y1 ? 1 : -1;
+                  const pathD =
+                    Math.abs(y2 - y1) < 2
+                      ? `M${x1},${y1} L${x2},${y2}`
+                      : `M${x1},${y1} L${elbowX - r},${y1} Q${elbowX},${y1} ${elbowX},${y1 + dyDir * r} L${elbowX},${y2 - dyDir * r} Q${elbowX},${y2} ${elbowX + r},${y2} L${x2},${y2}`;
+                  const mx = elbowX;
                   const my = (y1 + y2) / 2;
                   const stroke = e.isCritical ? '#C2410C' : '#60A5FA';
                   return (
                     <g key={e.id}>
                       <path
-                        d={`M${x1},${y1} C${c1x},${y1} ${c2x},${y2} ${x2},${y2}`}
+                        d={pathD}
                         fill="none"
                         stroke={stroke}
                         strokeWidth={e.isCritical ? 2.1 : 1.45}
@@ -455,7 +494,7 @@ export const HyperGuideView: React.FC<HyperGuideViewProps> = ({
                   </div>
                   <div className="min-w-0">
                     <div className="text-[10px] font-medium text-[#64748B] tabular-nums">
-                      Step {tourStepIdx + 1} of {flow.blocks.length} · Q {activeIndex + 1}/{filteredQuestions.length || 100}
+                      Step {tourStepIdx + 1} of {flow.blocks.length} · Q {activeIndex + 1}/{filteredQuestions.length || totalScenarios}
                     </div>
                     <h3 className="text-[13px] font-bold leading-snug text-[#0F172A] truncate">
                       {activeBlock.code} · {activeBlock.stageLabel}
@@ -488,13 +527,14 @@ export const HyperGuideView: React.FC<HyperGuideViewProps> = ({
               )}
 
               {/* Tabs */}
-              <div className="mx-4 flex rounded-lg bg-[#F1F5F9] p-0.5 text-[11px] font-semibold">
+              <div className="mx-3 flex rounded-lg bg-[#F1F5F9] p-0.5 text-[10.5px] font-semibold">
                 {(
                   [
                     ['brief', 'Brief'],
                     ['steps', 'Steps'],
+                    ['methods', 'Logic'],
                     ['data', 'Data'],
-                    ['decision', 'Decision'],
+                    ['decision', 'Act'],
                   ] as [typeof guideTab, string][]
                 ).map(([id, label]) => (
                   <button
@@ -532,6 +572,21 @@ export const HyperGuideView: React.FC<HyperGuideViewProps> = ({
                         </div>
                         <div className="mt-0.5 text-[10.5px] text-[#64748B]">{st.formula}</div>
                         <div className="mt-0.5 text-[10.5px] text-[#475569]">{st.note}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {guideTab === 'methods' && (
+                  <div className="space-y-2">
+                    {scenarioMethods.slice(0, 3).map((m) => (
+                      <div key={m.id} className="rounded-lg border border-[#DDD6FE] bg-[#FAF8FF] p-2.5 space-y-1">
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="font-bold text-[#4C1D95]">{lang === 'id' ? m.nameId : m.name}</span>
+                          <span className="text-[9px] font-semibold uppercase text-[#7C3AED]">{m.category}</span>
+                        </div>
+                        <div className="text-[10.5px] text-[#334155]">{lang === 'id' ? m.whyConnectedId : m.whyConnected}</div>
+                        <div className="rounded bg-white px-2 py-1 font-mono text-[9.5px] text-[#5B21B6]">{m.formula}</div>
                       </div>
                     ))}
                   </div>

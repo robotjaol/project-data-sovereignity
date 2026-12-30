@@ -16,6 +16,23 @@ import {
 } from '../engine/heatmapMetrics';
 import type { RippleSimulationResult } from '../engine/rippleSimulator';
 import type { NodeAnnotation } from '../utils/storage';
+import {
+  classifyNodeCorrelationGroup,
+  computeTieredScenarioLayout,
+  DIAGRAM_LAYOUT_OPTIONS,
+  edgeMatchesCorrelationFilter,
+  extractScenarioIdFromLabel,
+  type CorrelationFilterMode,
+  type DiagramLayoutType,
+} from '../engine/scenarioNetworkLayout';
+import { exportDiagramAsPng, exportDiagramPrintPdf } from '../utils/diagramExport';
+import {
+  buildUniversalDataFlows,
+  classifyEdgeDataStream,
+  DATA_FLOW_STREAMS,
+  type DataFlowFilter,
+} from '../engine/dataFlowEngine';
+import { DataFlowPanel } from './DataFlowPanel';
 
 export type LayoutMode = 'radial' | 'branch' | 'force';
 
@@ -166,10 +183,12 @@ interface GraphCanvasProps {
   activeTerritory: TerritoryId | 'all';
   focusMode: boolean;
   isolatedSet: Set<string> | null;
+  isolationLabel?: string | null;
   highlightedPath: { nodeIds: string[]; edgeIds: string[] } | null;
   layoutMode: LayoutMode;
   showCrossEdges: boolean;
   showDataFlowOverlay?: boolean;
+  onToggleDataFlow?: () => void;
   showLegend?: boolean;
   zenMode?: boolean;
   filterOpen?: boolean;
@@ -177,6 +196,12 @@ interface GraphCanvasProps {
   hiddenRelationCategories?: Set<SemanticRelationCategory>;
   hiddenEdgeFamilies?: Set<'spawns' | 'chain' | 'yields' | 'proves'>;
   onToggleEdgeFamily?: (fam: 'spawns' | 'chain' | 'yields' | 'proves') => void;
+  diagramLayoutType?: DiagramLayoutType;
+  onChangeDiagramLayout?: (layout: DiagramLayoutType) => void;
+  correlationFilter?: CorrelationFilterMode;
+  onChangeCorrelationFilter?: (filter: CorrelationFilterMode) => void;
+  onOpenAddAssetModal?: () => void;
+  onOpenSop?: (scenarioId: string) => void;
   heatmapMode?: HeatmapMode;
   rippleResult?: RippleSimulationResult | null;
   nodeNotes?: Record<string, NodeAnnotation>;
@@ -565,10 +590,12 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
   activeTerritory,
   focusMode,
   isolatedSet,
+  isolationLabel = null,
   highlightedPath,
   layoutMode,
   showCrossEdges,
   showDataFlowOverlay = false,
+  onToggleDataFlow,
   showLegend = false,
   zenMode = false,
   filterOpen = false,
@@ -576,6 +603,12 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
   hiddenRelationCategories,
   hiddenEdgeFamilies,
   onToggleEdgeFamily,
+  diagramLayoutType = 'tiered',
+  onChangeDiagramLayout,
+  correlationFilter = 'all',
+  onChangeCorrelationFilter,
+  onOpenAddAssetModal,
+  onOpenSop,
   heatmapMode = 'off',
   rippleResult = null,
   nodeNotes = {},
@@ -591,7 +624,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
   onPinnedCoordsChange,
   onZoomTransformChange,
 }) => {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const heatmapMetrics = useMemo(() => computeHeatmapMetrics(graph), [graph]);
   const rippleImpactMap = useMemo(() => {
     const m = new Map<string, { hop: number; score: number }>();
@@ -600,6 +633,15 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
     }
     return m;
   }, [rippleResult]);
+  const [dataFlowStreamFilter, setDataFlowStreamFilter] = useState<DataFlowFilter>('all');
+  const [activeFlowChainIds, setActiveFlowChainIds] = useState<string[]>([]);
+  const [hoveredFlowArcId, setHoveredFlowArcId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!showDataFlowOverlay) {
+      setActiveFlowChainIds([]);
+      setHoveredFlowArcId(null);
+    }
+  }, [showDataFlowOverlay]);
   const rippleEdgeSet = useMemo(() => new Set(rippleResult?.impactedEdgeIds ?? []), [rippleResult]);
   const containerRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -649,10 +691,34 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
     return visibleNodeIds;
   }, [isolatedSet, visibleNodeIds]);
 
-  const basePositions = useMemo(
-    () => computePositions(graph, effectiveVisibleIds, layoutMode, size.width, size.height),
-    [graph, effectiveVisibleIds, layoutMode, size.width, size.height]
-  );
+  const tieredLayout = useMemo(() => {
+    if (!isolatedSet || isolatedSet.size === 0) return null;
+    const scId = extractScenarioIdFromLabel(isolationLabel);
+    return computeTieredScenarioLayout(
+      graph,
+      effectiveVisibleIds,
+      size.width / 2,
+      size.height / 2,
+      scId,
+      diagramLayoutType
+    );
+  }, [graph, isolatedSet, effectiveVisibleIds, isolationLabel, size.width, size.height, diagramLayoutType]);
+
+  // Clear pinned manual node drags whenever diagram layout switches so fresh layout aligns cleanly
+  const prevDiagramLayoutRef = useRef(diagramLayoutType);
+  useEffect(() => {
+    if (prevDiagramLayoutRef.current !== diagramLayoutType) {
+      prevDiagramLayoutRef.current = diagramLayoutType;
+      const empty = new Map<string, { x: number; y: number }>();
+      pinnedCoordsRef.current = empty;
+      setPinnedCoords(empty);
+    }
+  }, [diagramLayoutType]);
+
+  const basePositions = useMemo(() => {
+    if (tieredLayout) return tieredLayout.positions;
+    return computePositions(graph, effectiveVisibleIds, layoutMode, size.width, size.height);
+  }, [tieredLayout, graph, effectiveVisibleIds, layoutMode, size.width, size.height]);
 
   const positionedNodes: PositionedNode[] = useMemo(() => {
     return graph.nodes
@@ -742,95 +808,50 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
     return bundles.filter((b) => b.edgeCount >= 2);
   }, [visibleEdges, graph.nodeMap, positionedNodes.length, layoutMode, isolatedSet]);
 
-  // Real dynamic cross-zone flow ribbons connecting ZONE-SHOP-FLOOR, ZONE-TOP-FLOOR, ZONE-BUSINESS
-  const crossZoneFlows = useMemo(() => {
-    if (!showDataFlowOverlay) return [];
-    const zoneNodeId = (z: TerritoryId): string | null => {
-      if (z === 'shop_floor') return 'ZONE-SHOP-FLOOR';
-      if (z === 'top_floor') return 'ZONE-TOP-FLOOR';
-      if (z === 'business') return 'ZONE-BUSINESS';
-      return null;
-    };
-    const zoneAbbr = (z: TerritoryId): string => {
-      if (z === 'shop_floor') return 'SF';
-      if (z === 'top_floor') return 'TF';
-      return 'BIZ';
-    };
-    const buckets = new Map<
-      string,
-      { from: Exclude<TerritoryId, 'root'>; to: Exclude<TerritoryId, 'root'>; count: number; yields: number; proves: number; chain: number }
-    >();
-    for (const e of graph.edges) {
-      if (e.isPrimaryHierarchy) continue;
-      const sn = graph.nodeMap.get(e.source);
-      const tn = graph.nodeMap.get(e.target);
-      if (!sn || !tn) continue;
-      if (sn.territory === 'root' || tn.territory === 'root' || sn.territory === tn.territory) continue;
-      const a = sn.territory as Exclude<TerritoryId, 'root'>;
-      const b = tn.territory as Exclude<TerritoryId, 'root'>;
-      const key = `${a}->${b}`;
-      let rec = buckets.get(key);
-      if (!rec) {
-        rec = { from: a, to: b, count: 0, yields: 0, proves: 0, chain: 0 };
-        buckets.set(key, rec);
-      }
-      rec.count++;
-      const fam = getEdgeLineFamily(e);
-      if (fam === 'yields') rec.yields++;
-      else if (fam === 'proves') rec.proves++;
-      else rec.chain++;
-    }
-    // Collapse unordered pairs into sleek bidirectional/dominant arcs with exact total count
-    const pairs = new Map<
-      string,
-      {
-        id: string;
-        fromId: string;
-        toId: string;
-        label: string;
-        count: number;
-        color: string;
-        marker: string;
-      }
-    >();
-    buckets.forEach((b) => {
-      const pairKey = [b.from, b.to].sort().join('__');
-      const existing = pairs.get(pairKey);
-      const revKey = `${b.to}->${b.from}`;
-      const revCount = buckets.get(revKey)?.count ?? 0;
-      if (existing) {
-        existing.count += b.count;
-        return;
-      }
-      const domFrom = b.count >= revCount ? b.from : b.to;
-      const domTo = b.count >= revCount ? b.to : b.from;
-      const fromId = zoneNodeId(domFrom);
-      const toId = zoneNodeId(domTo);
-      if (!fromId || !toId || !posLookup.has(fromId) || !posLookup.has(toId)) return;
-      const color =
-        b.yields >= b.proves && b.yields >= b.chain
-          ? '#CA8A04'
-          : b.proves >= b.chain
-          ? '#991B1B'
-          : '#18181B';
-      const marker =
-        color === '#CA8A04'
-          ? 'url(#arrow-amber-line)'
-          : color === '#991B1B'
-          ? 'url(#arrow-crimson)'
-          : 'url(#arrow-obsidian)';
-      pairs.set(pairKey, {
-        id: pairKey,
-        fromId,
-        toId,
-        label: `${zoneAbbr(domFrom)} ⇄ ${zoneAbbr(domTo)}`,
-        count: b.count,
-        color,
-        marker,
-      });
+  // Universal live Data Flow across macro zones, expanded blocks, AND isolated scenario views
+  const universalFlows = useMemo(() => {
+    if (!showDataFlowOverlay) return null;
+    const ids = positionedNodes.map((n) => n.id);
+    return buildUniversalDataFlows(graph, ids, {
+      isIsolatedScenario: Boolean(tieredLayout),
+      streamFilter: dataFlowStreamFilter,
+      maxArcs: tieredLayout ? 90 : 48,
+      maxChains: 6,
     });
-    return [...pairs.values()].sort((a, b) => b.count - a.count);
-  }, [showDataFlowOverlay, graph.edges, graph.nodeMap, posLookup]);
+  }, [showDataFlowOverlay, graph, positionedNodes, tieredLayout, dataFlowStreamFilter]);
+
+  const activeFlowChainSet = useMemo(() => new Set(activeFlowChainIds), [activeFlowChainIds]);
+
+  const crossZoneFlows = useMemo(() => {
+    if (!showDataFlowOverlay || !universalFlows) return [];
+    const zoneAbbr = (id: string): string => {
+      if (id === 'ZONE-SHOP-FLOOR') return 'SF';
+      if (id === 'ZONE-TOP-FLOOR') return 'TF';
+      if (id === 'ZONE-BUSINESS') return 'BIZ';
+      return '';
+    };
+    return universalFlows.arcs
+      .filter((arc) => posLookup.has(arc.sourceId) && posLookup.has(arc.targetId))
+      .map((arc) => {
+        const sNode = graph.nodeMap.get(arc.sourceId);
+        const tNode = graph.nodeMap.get(arc.targetId);
+        const meta = DATA_FLOW_STREAMS[arc.dominantStream];
+        const sAbbr = zoneAbbr(arc.sourceId);
+        const tAbbr = zoneAbbr(arc.targetId);
+        const label =
+          arc.isMacroZone && sAbbr && tAbbr
+            ? `${sAbbr} → ${tAbbr}`
+            : `${meta.code} · ${arc.count}`;
+        return {
+          ...arc,
+          label,
+          color: meta.color,
+          marker: `url(#arrow-df-${arc.dominantStream})`,
+          fromTitle: sNode?.shortLabel ?? sNode?.label ?? arc.sourceId,
+          toTitle: tNode?.shortLabel ?? tNode?.label ?? arc.targetId,
+        };
+      });
+  }, [showDataFlowOverlay, universalFlows, posLookup, graph.nodeMap]);
 
   const renderedNodes = useMemo(() => {
     if (positionedNodes.length <= 80) return positionedNodes;
@@ -898,6 +919,13 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
         maxX = cx + 410;
         minY = cy - 380;
         maxY = cy + 345;
+      } else if (tieredLayout && tieredLayout.tierBands.length > 0) {
+        for (const band of tieredLayout.tierBands) {
+          minX = Math.min(minX, band.x - 90);
+          maxX = Math.max(maxX, band.x + band.width + 90);
+          minY = Math.min(minY, band.y - 24);
+          maxY = Math.max(maxY, band.y + band.height + 24);
+        }
       } else {
         for (const n of positionedNodes) {
           minX = Math.min(minX, n.tx - 88);
@@ -909,9 +937,10 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
       const bw = Math.max(200, maxX - minX);
       const bh = Math.max(200, maxY - minY);
       const padX = 56;
+      const rightInset = selectedNodeId && size.width >= 768 ? 424 : 0;
       const padTop = 78;
       const padBottom = 96;
-      const availW = Math.max(180, size.width - padX * 2);
+      const availW = Math.max(180, size.width - rightInset - padX * 2);
       const availH = Math.max(180, size.height - padTop - padBottom);
       const scale = Math.max(0.24, Math.min(1.18, Math.min(availW / bw, availH / bh)));
       const tx = padX + availW / 2 - ((minX + maxX) / 2) * scale;
@@ -1085,6 +1114,19 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
           <marker id="arrow-highlight" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
             <path d="M 0 1 L 9 5 L 0 9 z" fill="#D97706" />
           </marker>
+          {/* Universal Data Flow Stream Arrow Markers */}
+          <marker id="arrow-df-telemetry" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="#0071E3" />
+          </marker>
+          <marker id="arrow-df-transform" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="#7C3AED" />
+          </marker>
+          <marker id="arrow-df-evidence" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="#D97706" />
+          </marker>
+          <marker id="arrow-df-impact" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="#16A34A" />
+          </marker>
         </defs>
 
         <g transform={`translate(${transform.x},${transform.y}) scale(${transform.k})`}>
@@ -1144,7 +1186,117 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
             </g>
           )}
 
-          {/* EDGES LAYER — Clean 4-color Bezier curves anchored to block card borders */}
+          {/* 4-TIER / MULTI-MODE SCENARIO SWIMLANE BANDS (shown automatically on highlighted/isolated scenario graphs) */}
+          {tieredLayout && diagramLayoutType === 'spider' && (
+            <g aria-hidden="true" data-testid="spider-ring-guides">
+              {[190, 320, 450, 580].map((r, i) => (
+                <g key={r}>
+                  <circle
+                    cx={cx}
+                    cy={cy}
+                    r={r}
+                    fill="none"
+                    stroke={darkMode ? 'rgba(148,163,184,0.22)' : 'rgba(15,23,42,0.12)'}
+                    strokeWidth={1.1}
+                    strokeDasharray="6 6"
+                  />
+                  <text
+                    x={cx}
+                    y={cy - r - 8}
+                    textAnchor="middle"
+                    fontSize={9}
+                    fontWeight={700}
+                    letterSpacing="0.08em"
+                    fill={darkMode ? '#98989D' : '#475569'}
+                  >
+                    {['01 TOP', '02 GROUND', '03 TOOLS/LOGIC', '04 DATA'][i]}
+                  </text>
+                </g>
+              ))}
+            </g>
+          )}
+          {tieredLayout && diagramLayoutType !== 'spider' && tieredLayout.tierBands.length > 0 && (
+            <g data-testid="scenario-tier-bands" aria-label="4-tier scenario responsibility to data hierarchy">
+              {tieredLayout.tierBands.map((band) => {
+                const { tier } = band;
+                const isVerticalCol =
+                  diagramLayoutType === 'branch' || diagramLayoutType === 'matrix' || diagramLayoutType === 'flow';
+                return (
+                  <g key={tier.index}>
+                    <rect
+                      x={band.x}
+                      y={band.y}
+                      width={band.width}
+                      height={band.height}
+                      rx={14}
+                      fill={darkMode ? tier.tintDark : tier.tintLight}
+                      stroke={darkMode ? tier.strokeDark : tier.strokeLight}
+                      strokeWidth={1.15}
+                      strokeDasharray="6 4"
+                    />
+                    {isVerticalCol ? (
+                      <rect
+                        x={band.x + 12}
+                        y={band.y}
+                        width={Math.max(24, band.width - 24)}
+                        height={4}
+                        rx={2}
+                        fill={tier.accent}
+                        opacity={darkMode ? 0.85 : 0.72}
+                      />
+                    ) : (
+                      <rect
+                        x={band.x}
+                        y={band.y + 10}
+                        width={4}
+                        height={Math.max(18, band.height - 20)}
+                        rx={2}
+                        fill={tier.accent}
+                        opacity={darkMode ? 0.85 : 0.72}
+                      />
+                    )}
+                    <text
+                      x={band.x + 16}
+                      y={band.y + 18}
+                      dominantBaseline="central"
+                      fontSize={10.5}
+                      fontWeight={700}
+                      letterSpacing="0.06em"
+                      fill={darkMode ? '#F5F5F7' : tier.accent}
+                    >
+                      {(lang === 'id' ? tier.shortId : tier.shortEn).toUpperCase()}
+                    </text>
+                    {!isVerticalCol && (
+                      <text
+                        x={band.x + 210}
+                        y={band.y + 18}
+                        dominantBaseline="central"
+                        fontSize={9.5}
+                        fontWeight={500}
+                        fill={darkMode ? '#98989D' : '#64748B'}
+                      >
+                        {lang === 'id' ? tier.subId : tier.subEn}
+                      </text>
+                    )}
+                    <text
+                      x={band.x + band.width - 16}
+                      y={band.y + (isVerticalCol ? 33 : 18)}
+                      textAnchor="end"
+                      dominantBaseline="central"
+                      fontSize={9.5}
+                      fontWeight={700}
+                      fill={darkMode ? '#D1D1D6' : '#475569'}
+                      className="tabular-nums"
+                    >
+                      {band.nodeCount} {lang === 'id' ? 'entitas' : band.nodeCount === 1 ? 'item' : 'items'}
+                    </text>
+                  </g>
+                );
+              })}
+            </g>
+          )}
+
+          {/* EDGES LAYER — Clean orthogonal staggered buses in Scenario Tier Mode, Bezier curves in normal views */}
           <g>
             {visibleEdges.map((edge) => {
               const s = posLookup.get(edge.source);
@@ -1164,7 +1316,12 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
               let lx = (s.tx + t.tx) / 2;
               let ly = (s.ty + t.ty) / 2;
 
-              if (layoutMode === 'branch') {
+              const routedTierEdge = tieredLayout?.edgeRoutes.get(edge.id);
+              if (routedTierEdge) {
+                dPath = routedTierEdge.d;
+                lx = routedTierEdge.labelX;
+                ly = routedTierEdge.labelY;
+              } else if (layoutMode === 'branch') {
                 // Route cleanly right-edge → left-edge (or reversed if target sits left)
                 if (t.tx >= s.tx) {
                   sx = s.tx + sDims.w / 2;
@@ -1211,49 +1368,103 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
 
               const lineFamily = getEdgeLineFamily(edge);
               const lineSpec = EDGE_LINE_PALETTE[lineFamily];
+              const isDataFlowActive = showDataFlowOverlay && edge.relation !== 'contains';
+              const dfStream = isDataFlowActive ? classifyEdgeDataStream(edge, graph) : null;
+              const dfMeta = dfStream ? DATA_FLOW_STREAMS[dfStream] : null;
+              const matchesStream = !isDataFlowActive || dataFlowStreamFilter === 'all' || dfStream === dataFlowStreamFilter;
+              const inActiveChain =
+                activeFlowChainSet.size > 0 &&
+                activeFlowChainSet.has(edge.source) &&
+                activeFlowChainSet.has(edge.target);
               const isHoverEdgeDim =
                 !focusMode && !highlightedPath && hoveredId !== null && !isActive && edge.isCrossDomain;
-              const stroke = isPathEdge ? '#D97706' : lineSpec.color;
+              const stroke = isPathEdge ? '#D97706' : inActiveChain && dfMeta ? dfMeta.color : dfMeta ? dfMeta.color : lineSpec.color;
               const strokeWidth = isPathEdge
                 ? 2.6
+                : inActiveChain
+                ? 3.0
                 : isActive
                 ? edge.isCrossDomain
                   ? 2.5
                   : 2.1
+                : isDataFlowActive && tieredLayout
+                ? 2.0
                 : edge.isPrimaryHierarchy
                 ? 1.4
                 : 1.25;
-              const opacity = isDim
+              const matchesCorr =
+                !tieredLayout ||
+                correlationFilter === 'all' ||
+                edgeMatchesCorrelationFilter(edge, graph, correlationFilter);
+              const opacity = !matchesCorr || !matchesStream
+                ? 0.07
+                : activeFlowChainSet.size > 0 && !inActiveChain
+                ? 0.14
+                : isDim
                 ? 0.08
                 : isHoverEdgeDim
                 ? 0.16
-                : isPathEdge || isActive
+                : isPathEdge || isActive || inActiveChain
                 ? 1
+                : isDataFlowActive && tieredLayout
+                ? 0.92
                 : edge.isCrossDomain
                 ? 0.68
                 : 0.82;
               const dash = isPathEdge
                 ? '7 4'
+                : isDataFlowActive && tieredLayout
+                ? '6 4'
                 : edge.relation === 'conflicts_with'
                 ? '4 3'
                 : edge.epistemicClass && EPISTEMIC_META[edge.epistemicClass].strokeDash
                 ? EPISTEMIC_META[edge.epistemicClass].strokeDash
                 : undefined;
+              const showFlowPulse = Boolean(isDataFlowActive && tieredLayout && matchesCorr && matchesStream && opacity > 0.5);
 
               return (
                 <g key={edge.id} style={{ opacity }}>
+                  {showFlowPulse && dfMeta && (
+                    <path
+                      d={dPath}
+                      fill="none"
+                      stroke={dfMeta.color}
+                      strokeOpacity={0.14}
+                      strokeWidth={strokeWidth + 4}
+                      strokeLinecap="round"
+                    />
+                  )}
                   <path
                     d={dPath}
                     fill="none"
                     stroke={stroke}
                     strokeWidth={strokeWidth}
                     strokeDasharray={dash}
-                    className={isPathEdge ? 'edge-animated-flow' : undefined}
-                    markerEnd={isPathEdge ? 'url(#arrow-highlight)' : lineSpec.marker}
+                    className={isPathEdge || (isDataFlowActive && tieredLayout) ? 'edge-animated-flow' : undefined}
+                    markerEnd={
+                      isPathEdge
+                        ? 'url(#arrow-highlight)'
+                        : dfStream
+                        ? `url(#arrow-df-${dfStream})`
+                        : lineSpec.marker
+                    }
                   />
-                  {(isPathEdge || (isActive && transform.k > 0.62 && visibleEdges.length < 180)) && edge.relation !== 'contains' && (
+                  {showFlowPulse && dfMeta && (
+                    <circle r={3.2} fill={dfMeta.color} stroke="#FFFFFF" strokeWidth={0.9}>
+                      <animateMotion dur="2.6s" repeatCount="indefinite" path={dPath} />
+                    </circle>
+                  )}
+                  {showFlowPulse && dfMeta && (visibleEdges.length <= 42 || isActive || inActiveChain) && (
+                    <g transform={`translate(${lx.toFixed(1)},${ly.toFixed(1)})`}>
+                      <rect x={-16} y={-7.5} width={32} height={15} rx={4} fill={dfMeta.color} />
+                      <text textAnchor="middle" dominantBaseline="central" fontSize={7.2} fontWeight={700} fill="#FFFFFF" letterSpacing="0.04em">
+                        {dfMeta.code}
+                      </text>
+                    </g>
+                  )}
+                  {!showFlowPulse && (isPathEdge || (isActive && transform.k > 0.62 && visibleEdges.length < 180)) && edge.relation !== 'contains' && (
                     <g transform={`translate(${lx},${ly})`}>
-                      <rect x={-48} y={-9} width={96} height={17} rx={4} fill="#FFFFFF" stroke={stroke} strokeWidth={0.9} />
+                      <rect x={-48} y={-9} width={96} height={17} rx={4} fill={darkMode ? '#18181B' : '#FFFFFF'} stroke={stroke} strokeWidth={0.9} />
                       <text textAnchor="middle" dominantBaseline="central" fontSize={8} fontWeight={600} fill={stroke}>
                         {edge.relation.replace(/_/g, ' ')}
                       </text>
@@ -1284,12 +1495,12 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
             </g>
           )}
 
-          {/* LIVE CROSS-ZONE DATA FLOW RIBBONS OVERLAY (D key / Data Flow toggle) */}
-          {showDataFlowOverlay && crossZoneFlows.length > 0 && (
-            <g data-testid="cross-zone-flow-overlay" aria-label="Cross-zone live data flow overlay">
+          {/* LIVE UNIVERSAL DATA FLOW RIBBONS OVERLAY (D key / Data Flow toggle — entire block graph!) */}
+          {showDataFlowOverlay && !tieredLayout && crossZoneFlows.length > 0 && (
+            <g data-testid="cross-zone-flow-overlay" aria-label="Universal live data flow overlay">
               {crossZoneFlows.map((flow, idx) => {
-                const s = posLookup.get(flow.fromId);
-                const tgt = posLookup.get(flow.toId);
+                const s = posLookup.get(flow.sourceId);
+                const tgt = posLookup.get(flow.targetId);
                 if (!s || !tgt) return null;
                 const sDims = getCardDims(s);
                 const tDims = getCardDims(tgt);
@@ -1301,15 +1512,45 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
                 let cpy = (sy + ty) / 2;
                 let lx = cpx;
                 let ly = cpy;
-                if (layoutMode === 'branch') {
-                  // Route crisp architectural left-side loop connecting territory cards cleanly
-                  sx = s.tx - sDims.w / 2;
-                  tx = tgt.tx - tDims.w / 2;
-                  const bendX = Math.min(sx, tx) - 66 - idx * 34;
+
+                const isArcHovered = hoveredFlowArcId === flow.id;
+                const touchesHoveredNode = hoveredId === flow.sourceId || hoveredId === flow.targetId;
+                const touchesChain =
+                  activeFlowChainSet.size > 0 &&
+                  activeFlowChainSet.has(flow.sourceId) &&
+                  activeFlowChainSet.has(flow.targetId);
+                const dimArc =
+                  (activeFlowChainSet.size > 0 && !touchesChain) ||
+                  (hoveredFlowArcId !== null && !isArcHovered) ||
+                  (hoveredId !== null && !touchesHoveredNode && !isArcHovered);
+
+                // Curve reciprocal arcs to opposite sides so arrows never overlap
+                const reverseOffset = flow.sourceId < flow.targetId ? 1 : -1;
+
+                if (layoutMode === 'branch' && flow.isMacroZone) {
+                  // Route macro zone arcs cleanly along the RIGHT outer corridor — never behind FACTORY or overlapping pills
+                  const maxRight = Math.max(s.tx + sDims.w / 2, tgt.tx + tDims.w / 2);
+                  sx = s.tx + sDims.w / 2;
+                  tx = tgt.tx + tDims.w / 2;
+                  const laneOffset = 68 + idx * 42;
+                  const bendX = maxRight + laneOffset;
                   cpx = bendX;
                   cpy = (sy + ty) / 2;
-                  lx = bendX + (sx - bendX) * 0.28;
-                  ly = (sy + ty) / 2;
+                  // Place pills in distinct non-overlapping vertical rows cleanly outside the right card edge
+                  const slotY = ((idx - (crossZoneFlows.length - 1) / 2) * 34);
+                  lx = maxRight + 62 + laneOffset * 0.45 + (idx % 2 === 0 ? 0 : 48);
+                  ly = cy + slotY;
+                } else if (layoutMode === 'branch') {
+                  const dx = tgt.tx - s.tx;
+                  const rightSide = dx >= 0;
+                  sx = rightSide ? s.tx + sDims.w / 2 : s.tx - sDims.w / 2;
+                  tx = rightSide ? tgt.tx - tDims.w / 2 : tgt.tx + tDims.w / 2;
+                  const span = Math.hypot(tx - sx, ty - sy);
+                  const arcBow = Math.min(96, Math.max(22, span * 0.14)) * reverseOffset;
+                  cpx = (sx + tx) / 2;
+                  cpy = (sy + ty) / 2 + arcBow;
+                  lx = (sx + 2 * cpx + tx) / 4;
+                  ly = (sy + 2 * cpy + ty) / 4;
                 } else {
                   const dx = tgt.tx - s.tx;
                   const dy = tgt.ty - s.ty;
@@ -1322,60 +1563,95 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
                   sy = s.ty + uy * (sScale + 3);
                   tx = tgt.tx - ux * (tScale + 4);
                   ty = tgt.ty - uy * (tScale + 4);
-                  // Curve outward slightly away from FACTORY center so ribbons never cover the root monolith
                   const midX = (sx + tx) / 2;
                   const midY = (sy + ty) / 2;
-                  const outX = midX - cx;
-                  const outY = midY - cy;
-                  const outLen = Math.hypot(outX, outY) || 1;
-                  cpx = midX + (outX / outLen) * (58 + idx * 14);
-                  cpy = midY + (outY / outLen) * (58 + idx * 14);
+                  if (flow.isMacroZone) {
+                    const outX = midX - cx;
+                    const outY = midY - cy;
+                    const outLen = Math.hypot(outX, outY) || 1;
+                    const bow = (46 + (idx % 3) * 18) * reverseOffset;
+                    cpx = midX + (outX / outLen) * Math.abs(bow) + (-uy) * (reverseOffset * 20);
+                    cpy = midY + (outY / outLen) * Math.abs(bow) + ux * (reverseOffset * 20);
+                  } else {
+                    const perpX = -uy * reverseOffset;
+                    const perpY = ux * reverseOffset;
+                    const bow = Math.min(92, Math.max(24, dist * 0.16));
+                    cpx = midX + perpX * bow;
+                    cpy = midY + perpY * bow;
+                  }
                   lx = (sx + 2 * cpx + tx) / 4;
                   ly = (sy + 2 * cpy + ty) / 4;
                 }
+
                 const pathD = `M${sx.toFixed(1)},${sy.toFixed(1)} Q${cpx.toFixed(1)},${cpy.toFixed(1)} ${tx.toFixed(1)},${ty.toFixed(1)}`;
-                const width = Math.min(3.8, Math.max(1.8, Math.log10(flow.count + 1) * 1.45));
+                const width = Math.min(3.8, Math.max(1.5, Math.log10(flow.count + 1) * 1.4));
+                const showBadge = flow.isMacroZone || isArcHovered || touchesHoveredNode || touchesChain || idx < 6;
+                const badgeW = flow.isMacroZone ? 90 : isArcHovered ? 116 : 62;
+                const durSec = Math.max(1.8, Math.min(4.2, 3.6 - Math.log10(flow.count + 1) * 0.55));
+
                 return (
-                  <g key={flow.id}>
+                  <g
+                    key={flow.id}
+                    style={{ opacity: dimArc ? 0.13 : 1, transition: 'opacity 180ms ease' }}
+                    className="cursor-pointer"
+                    onMouseEnter={() => setHoveredFlowArcId(flow.id)}
+                    onMouseLeave={() => setHoveredFlowArcId(null)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setActiveFlowChainIds([flow.sourceId, flow.targetId]);
+                      onInspectNode(flow.targetId);
+                    }}
+                  >
                     <path
                       d={pathD}
                       fill="none"
                       stroke={flow.color}
-                      strokeOpacity={0.18}
-                      strokeWidth={width + 5}
+                      strokeOpacity={isArcHovered || touchesChain ? 0.3 : 0.14}
+                      strokeWidth={width + (isArcHovered ? 7 : 4.5)}
                       strokeLinecap="round"
                     />
                     <path
                       d={pathD}
                       fill="none"
                       stroke={flow.color}
-                      strokeWidth={width}
+                      strokeWidth={isArcHovered || touchesChain ? width + 0.8 : width}
                       strokeDasharray="6 4"
                       className="edge-animated-flow"
                       markerEnd={flow.marker}
                     />
-                    <g transform={`translate(${lx.toFixed(1)},${ly.toFixed(1)})`}>
-                      <rect
-                        x={-48}
-                        y={-11}
-                        width={96}
-                        height={22}
-                        rx={4}
-                        fill="#09090B"
-                        stroke="#FFFFFF"
-                        strokeWidth={1.1}
-                      />
-                      <text
-                        textAnchor="middle"
-                        dominantBaseline="central"
-                        fontSize={8.5}
-                        fontWeight={700}
-                        letterSpacing="0.03em"
-                        fill="#FFFFFF"
-                      >
-                        {flow.label} · {flow.count}
-                      </text>
-                    </g>
+                    {(flow.isMacroZone || idx < 18 || isArcHovered || touchesChain) && !dimArc && (
+                      <circle r={isArcHovered ? 4 : 3} fill={flow.color} stroke="#FFFFFF" strokeWidth={0.9}>
+                        <animateMotion dur={`${durSec.toFixed(1)}s`} repeatCount="indefinite" path={pathD} />
+                      </circle>
+                    )}
+                    {showBadge && (
+                      <g transform={`translate(${lx.toFixed(1)},${ly.toFixed(1)})`}>
+                        <rect
+                          x={-badgeW / 2}
+                          y={-10}
+                          width={badgeW}
+                          height={20}
+                          rx={5}
+                          fill={isArcHovered ? flow.color : darkMode ? '#1C1C1E' : '#09090B'}
+                          stroke="#FFFFFF"
+                          strokeWidth={1}
+                        />
+                        <text
+                          textAnchor="middle"
+                          dominantBaseline="central"
+                          fontSize={7.8}
+                          fontWeight={700}
+                          letterSpacing="0.03em"
+                          fill="#FFFFFF"
+                        >
+                          {isArcHovered
+                            ? `${flow.label} · ${flow.sampleRelations[0] ?? 'flow'}`
+                            : flow.isMacroZone
+                            ? `${flow.label} · ${flow.count}`
+                            : flow.label}
+                        </text>
+                      </g>
+                    )}
                   </g>
                 );
               })}
@@ -1474,6 +1750,11 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
               const titleFill = isRoot || darkMode ? '#F5F5F7' : '#1D1D1F';
               const subFill = isRoot ? '#A1A1A6' : darkMode ? '#98989D' : '#6E6E73';
 
+              const nodeCorrGroup = classifyNodeCorrelationGroup(node);
+              const corrMatchesNode =
+                !tieredLayout ||
+                correlationFilter === 'all' ||
+                nodeCorrGroup === correlationFilter;
               return (
                 <g
                   key={node.id}
@@ -1483,7 +1764,13 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
                   aria-label={`${node.label} — ${vis.categoryLabel}${node.hasChildren ? ` (${node.hiddenChildCount > 0 ? 'click to expand' : 'click to collapse'})` : ' (click to open details card)'}`}
                   transform={`translate(${node.tx.toFixed(1)},${node.ty.toFixed(1)})`}
                   style={{
-                    opacity: isDim || (rippleResult && !rippleInfo && !isRoot) ? (rippleResult ? 0.28 : 0.14) : 1,
+                    opacity: !corrMatchesNode
+                      ? 0.22
+                      : isDim || (rippleResult && !rippleInfo && !isRoot)
+                      ? rippleResult
+                        ? 0.28
+                        : 0.14
+                      : 1,
                     cursor: 'pointer',
                     transition: 'transform 420ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms cubic-bezier(0.22, 1, 0.36, 1)',
                     outline: 'none',
@@ -1655,18 +1942,39 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
                       />
                     )}
 
-                    {/* Row 2: Rich Unboxed Apple Spec / Heatmap / Ripple Line */}
+                    {/* Row 2: Rich Unboxed Apple Spec / Data Flow IN-OUT / Heatmap / Ripple Line */}
                     <text
                       x={-hw + (isRoot ? 14 : 12)}
                       y={hh - (isRoot ? 15 : 14)}
                       dominantBaseline="central"
                       fontSize={8.1}
-                      fontWeight={hStyle || rippleInfo ? 600 : 500}
+                      fontWeight={hStyle || rippleInfo || (showDataFlowOverlay && universalFlows?.nodeStats.has(node.id)) ? 600 : 500}
                       letterSpacing={isRoot ? '0.015em' : '0'}
-                      fill={hStyle ? hStyle.border : subFill}
+                      fill={
+                        showDataFlowOverlay && universalFlows?.nodeStats.has(node.id)
+                          ? DATA_FLOW_STREAMS[universalFlows.nodeStats.get(node.id)!.dominantStream].color
+                          : hStyle
+                          ? hStyle.border
+                          : subFill
+                      }
                       pointerEvents="none"
                     >
-                      {truncateText(dataLine, statusDot || isChartable || isPinned || hasNote ? 24 : 30)}
+                      {truncateText(
+                        showDataFlowOverlay && universalFlows?.nodeStats.has(node.id)
+                          ? (() => {
+                              const fs = universalFlows.nodeStats.get(node.id)!;
+                              const code = DATA_FLOW_STREAMS[fs.dominantStream].code;
+                              return `${code} · IN ${fs.inCount} ⇄ OUT ${fs.outCount}`;
+                            })()
+                          : tieredLayout
+                          ? (() => {
+                              const corr = tieredLayout.correlations.get(node.id);
+                              if (!corr || corr.total === 0) return dataLine;
+                              return `Div ${corr.division} · Sys ${corr.system} · Data ${corr.data}`;
+                            })()
+                          : dataLine,
+                        statusDot || isChartable || isPinned || hasNote ? 24 : 32
+                      )}
                     </text>
 
                     {/* Minimal Status / Chart / Note Micro-Dot */}
@@ -1691,6 +1999,144 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
           </g>
         </g>
       </svg>
+
+      {/* Isolated Scenario Diagram Controls: 5 Layout Types · Correlation Filter · Live Add · SOP · PNG/PDF */}
+      {tieredLayout && !zenMode && (
+        <div
+          data-testid="scenario-diagram-toolbar"
+          className={`absolute top-[56px] max-sm:top-[72px] z-30 flex flex-wrap items-center justify-center gap-1.5 rounded-2xl apple-glass px-2.5 py-1 ring-1 ring-black/[0.08] dark:ring-white/[0.14] shadow-[0_8px_28px_rgba(0,0,0,0.08)] apple-fade-in ${
+            selectedNodeId
+              ? 'left-4 right-4 lg:right-[416px] w-fit mx-auto max-w-[calc(100vw-32px)] lg:max-w-[calc(100vw-436px)]'
+              : 'left-1/2 -translate-x-1/2 max-w-[96vw]'
+          }`}
+        >
+          {/* 5 Diagram Types */}
+          <div className="flex items-center gap-0.5 rounded-full bg-black/[0.05] dark:bg-white/[0.08] p-0.5">
+            {DIAGRAM_LAYOUT_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                data-testid={`diagram-layout-${opt.id}`}
+                onClick={() => onChangeDiagramLayout?.(opt.id)}
+                className={`rounded-full px-2.5 py-1 text-[10.5px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                  diagramLayoutType === opt.id
+                    ? 'bg-[#0071E3] text-white'
+                    : 'text-[#424245] dark:text-[#D1D1D6] hover:text-[#1D1D1F] dark:hover:text-white'
+                }`}
+              >
+                {lang === 'id' ? opt.labelId : opt.labelEn}
+              </button>
+            ))}
+          </div>
+
+          {/* Interactive Correlation Filter */}
+          <div className="flex items-center gap-0.5 rounded-full bg-black/[0.05] dark:bg-white/[0.08] p-0.5">
+            {(['all', 'division', 'system', 'data'] as CorrelationFilterMode[]).map((cf) => (
+              <button
+                key={cf}
+                type="button"
+                data-testid={`corr-filter-${cf}`}
+                onClick={() => onChangeCorrelationFilter?.(cf)}
+                className={`rounded-full px-2 py-1 text-[10px] font-semibold uppercase tracking-wide transition-colors cursor-pointer ${
+                  correlationFilter === cf
+                    ? 'bg-[#1D1D1F] dark:bg-white text-white dark:text-[#1D1D1F]'
+                    : 'text-[#6E6E73] dark:text-[#AEAEB2] hover:text-[#1D1D1F] dark:hover:text-white'
+                }`}
+              >
+                {cf === 'all' ? (lang === 'id' ? 'Semua' : 'All') : cf === 'division' ? 'Div' : cf === 'system' ? 'Sys' : 'Data'}
+              </button>
+            ))}
+          </div>
+
+          {/* Live Edit / SOP / Snapshot Export */}
+          <div className="flex items-center gap-1">
+            {onOpenAddAssetModal && (
+              <button
+                type="button"
+                data-testid="add-asset-link-btn"
+                onClick={onOpenAddAssetModal}
+                className="rounded-full bg-black/[0.06] dark:bg-white/[0.1] px-2.5 py-1 text-[10.5px] font-semibold text-[#1D1D1F] dark:text-white hover:bg-black/[0.12] cursor-pointer whitespace-nowrap"
+              >
+                + Asset/Link
+              </button>
+            )}
+            {onOpenSop && tieredLayout.activeScenarioId && (
+              <button
+                type="button"
+                data-testid="canvas-sop-btn"
+                onClick={() => onOpenSop(tieredLayout.activeScenarioId!)}
+                className="rounded-full bg-[#16A34A]/15 px-2.5 py-1 text-[10.5px] font-semibold text-[#15803D] dark:text-[#86EFAC] hover:bg-[#16A34A]/25 cursor-pointer whitespace-nowrap"
+              >
+                SOP
+              </button>
+            )}
+            <button
+              type="button"
+              data-testid="export-diagram-png-btn"
+              onClick={() => {
+                void exportDiagramAsPng(
+                  graph,
+                  tieredLayout,
+                  `${tieredLayout.activeScenarioId ?? 'diagram'}-${diagramLayoutType}.png`,
+                  {
+                    title: isolationLabel ?? 'Scenario Architecture Diagram',
+                    darkMode,
+                    scale: 2,
+                    correlationFilter,
+                  }
+                );
+              }}
+              className="rounded-full bg-[#0071E3]/12 px-2.5 py-1 text-[10.5px] font-semibold text-[#0071E3] hover:bg-[#0071E3]/22 cursor-pointer whitespace-nowrap"
+            >
+              PNG
+            </button>
+            <button
+              type="button"
+              data-testid="export-diagram-pdf-btn"
+              onClick={() => {
+                exportDiagramPrintPdf(graph, tieredLayout, {
+                  title: isolationLabel ?? 'Scenario Architecture Diagram',
+                  darkMode: false,
+                  correlationFilter,
+                });
+              }}
+              className="rounded-full bg-[#7C3AED]/12 px-2.5 py-1 text-[10.5px] font-semibold text-[#7C3AED] dark:text-[#C4B5FD] hover:bg-[#7C3AED]/22 cursor-pointer whitespace-nowrap"
+            >
+              PDF
+            </button>
+            {onToggleDataFlow && (
+              <button
+                type="button"
+                data-testid="canvas-data-flow-btn"
+                aria-pressed={showDataFlowOverlay}
+                onClick={onToggleDataFlow}
+                className={`rounded-full px-2.5 py-1 text-[10.5px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                  showDataFlowOverlay
+                    ? 'bg-[#0071E3] text-white shadow-sm'
+                    : 'bg-[#0071E3]/12 text-[#0071E3] hover:bg-[#0071E3]/22'
+                }`}
+              >
+                {lang === 'id' ? 'Alur Data' : 'Data Flow'}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Floating Live Multi-Variable Data Flow HUD (visible whenever Data Flow is active) */}
+      {showDataFlowOverlay && universalFlows && !zenMode && (
+        <DataFlowPanel
+          summary={universalFlows}
+          streamFilter={dataFlowStreamFilter}
+          onChangeStreamFilter={setDataFlowStreamFilter}
+          onFocusNode={(nodeId) => onInspectNode(nodeId)}
+          onSelectChain={(ids) => setActiveFlowChainIds(ids)}
+          onClose={() => onToggleDataFlow?.()}
+          isIsolatedScenario={Boolean(tieredLayout)}
+          activeScenarioTitle={isolationLabel ?? undefined}
+          lang={lang}
+        />
+      )}
 
       {/* Collapsible Top-Left Floating Legend Card (interactive edge filtering + live Heatmap scale!) */}
       {showLegend && !zenMode && (
@@ -1830,8 +2276,8 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
       {/* Bottom-Right Apple Frosted Glass Architectural Minimap (Heatmap-aware!) */}
       {minimapData && (
         <div
-          className={`hidden sm:block absolute bottom-4 z-20 rounded-xl apple-glass ring-1 ring-black/[0.06] dark:ring-white/[0.1] p-2 transition-[right,opacity,transform] duration-300 ${
-            selectedNodeId ? 'md:right-[428px] right-4' : 'right-4'
+          className={`hidden sm:block absolute z-20 rounded-xl apple-glass ring-1 ring-black/[0.06] dark:ring-white/[0.1] p-2 transition-[right,bottom,opacity,transform] duration-300 ${
+            selectedNodeId ? 'bottom-[78px] md:right-[428px] right-4' : 'bottom-4 right-4'
           } ${
             zenMode ? 'opacity-0 translate-y-4 pointer-events-none' : 'opacity-100 translate-y-0'
           }`}

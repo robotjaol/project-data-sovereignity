@@ -120,8 +120,19 @@ const MACHINE_ILLUSTRATION_MAP: Record<string, MachineIllustrationId> = {
 
 let cachedBaseGraph: KnowledgeGraph | null = null;
 
-export function buildKnowledgeGraph(customEntities: CustomEntityInput[] = []): KnowledgeGraph {
-  if (customEntities.length === 0 && cachedBaseGraph) return cachedBaseGraph;
+export interface CustomEdgeInput {
+  id?: string;
+  source: string;
+  target: string;
+  relation: EdgeRelation;
+  detail?: string;
+}
+
+export function buildKnowledgeGraph(
+  customEntities: CustomEntityInput[] = [],
+  customEdges: CustomEdgeInput[] = []
+): KnowledgeGraph {
+  if (customEntities.length === 0 && customEdges.length === 0 && cachedBaseGraph) return cachedBaseGraph;
 
   const buildStart = typeof performance !== 'undefined' ? performance.now() : Date.now();
   const nodes: GraphNode[] = [];
@@ -487,6 +498,14 @@ export function buildKnowledgeGraph(customEntities: CustomEntityInput[] = []): K
     for (const eq of sc.equipmentIds) addEdge(sc.id, eq, 'monitors', { isCrossDomain: true });
     for (const ds of sc.datasetIds) addEdge(sc.id, ds, 'derived_from', { isCrossDomain: true });
     for (const kpi of sc.affectedKpiIds) addEdge(sc.id, kpi, 'affects', { isCrossDomain: true });
+  }
+
+  // 11a) Inject user-created live diagram links
+  for (const ce of customEdges) {
+    addEdge(ce.source, ce.target, ce.relation, {
+      isCrossDomain: true,
+      semanticDetail: ce.detail || 'User-defined custom link',
+    });
   }
 
   // 11b) Link all 84 first-class Industrial Variables into authoritative governed datasets & KPIs

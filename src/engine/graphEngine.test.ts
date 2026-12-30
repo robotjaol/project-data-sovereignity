@@ -11,6 +11,17 @@ import { buildTrainingQuiz, computeMasteryTier } from './quizEngine';
 import { EXECUTIVE_STORYBOARDS, runRippleSimulation } from './rippleSimulator';
 import { combineScenariosForSovereignty, runSovereigntyFusion } from './sovereigntyFusion';
 import { extractVariableSeries, pearsonCorrelation } from './variableAnalytics';
+import { computeTieredScenarioLayout, type DiagramLayoutType } from './scenarioNetworkLayout';
+import { ALL_FACTORY_DIVISIONS, FACTORY_JOB_DESKS } from '../data/factoryJobDesks';
+import { getScenarioRoleMeta } from '../data/expandedScenarios';
+import { getMethodsForScenario } from './scenarioMethods';
+import {
+  TEN_INDUSTRY_TEMPLATES,
+  createProjectFromTemplate,
+  evaluateCustomProjectSovereignty,
+  parseFactoryImportText,
+} from './customProjectEngine';
+import { buildUniversalDataFlows, classifyEdgeDataStream } from './dataFlowEngine';
 
 test('contains 120+ unique AMDK industrial scenarios across all divisions', () => {
   assert.ok(INDUSTRIAL_SCENARIOS.length >= 120, `expected >=120 scenarios, got ${INDUSTRIAL_SCENARIOS.length}`);
@@ -407,6 +418,143 @@ test('ripple simulator, heatmap metrics (alerts/latency/SPOF), and training quiz
   }
   assert.equal(computeMasteryTier(92, 10).label, 'Sovereign Architect');
 });
+
+test('4-tier scenario network layout guarantees zero card overlap, valid orthogonal edge routes, and correlations', () => {
+  const graph = buildKnowledgeGraph();
+  for (const scId of ['SC-001', 'SC-138', 'SC-187']) {
+    const sub = getScenarioSubgraphIds(graph, scId);
+    const layout = computeTieredScenarioLayout(graph, sub, 0, 0, scId);
+    const items = [...layout.positions.entries()];
+    assert.ok(items.length >= 4, `${scId} should place at least 4 nodes`);
+    assert.ok(layout.tierBands.length >= 2, `${scId} should generate swimlane bands`);
+
+    // Zero rectangular overlap between any pair of cards
+    for (let i = 0; i < items.length; i++) {
+      const [idA, pA] = items[i];
+      for (let j = i + 1; j < items.length; j++) {
+        const [idB, pB] = items[j];
+        const overlapX = Math.abs(pA.x - pB.x) < layout.cardWidth;
+        const overlapY = Math.abs(pA.y - pB.y) < layout.cardHeight;
+        assert.ok(!(overlapX && overlapY), `${scId}: card overlap between ${idA} and ${idB}`);
+      }
+      const corr = layout.correlations.get(idA);
+      assert.ok(corr && corr.total >= 1, `${scId}: missing correlations for ${idA}`);
+    }
+
+    // Every edge in subgraph has a valid non-NaN SVG path
+    const subEdges = graph.edges.filter((e) => sub.has(e.source) && sub.has(e.target));
+    for (const e of subEdges) {
+      const route = layout.edgeRoutes.get(e.id);
+      assert.ok(route && route.d.startsWith('M') && !route.d.includes('NaN'), `${scId}: invalid route for edge ${e.id}`);
+    }
+  }
+});
+
+test('347+ scenarios cover 20+ per division across all 8 divisions, valid job desks, and algorithms', () => {
+  const graph = buildKnowledgeGraph();
+  assert.ok(INDUSTRIAL_SCENARIOS.length >= 340, `expected >=340 scenarios, got ${INDUSTRIAL_SCENARIOS.length}`);
+
+  const divCounts = new Map<string, number>();
+  for (const sc of INDUSTRIAL_SCENARIOS) {
+    const meta = getScenarioRoleMeta(sc);
+    if (meta) {
+      divCounts.set(meta.division, (divCounts.get(meta.division) ?? 0) + 1);
+    }
+    const methods = getMethodsForScenario(sc);
+    assert.ok(methods.length >= 3, `${sc.id} should map to >=3 analytical methods`);
+  }
+  for (const div of ALL_FACTORY_DIVISIONS) {
+    assert.ok((divCounts.get(div) ?? 0) >= 20, `division ${div} has only ${divCounts.get(div) ?? 0} scenarios`);
+  }
+
+  assert.ok(FACTORY_JOB_DESKS.length >= 16);
+  for (const jd of FACTORY_JOB_DESKS) {
+    assert.ok(graph.nodeMap.has(jd.deptId), `JobDesk ${jd.id} references missing dept ${jd.deptId}`);
+    assert.ok(jd.dailyRoutine.length >= 1 && jd.kpis.length >= 2);
+  }
+});
+
+test('10-industry custom project designer simulates faults and parses CSV imports deterministically', () => {
+  assert.equal(TEN_INDUSTRY_TEMPLATES.length, 10, 'must provide exactly 10 industry templates');
+  for (const tpl of TEN_INDUSTRY_TEMPLATES) {
+    const proj = createProjectFromTemplate(tpl.id, `Test ${tpl.name}`);
+    assert.ok(proj.blocks.length >= 5, `${tpl.id} too few blocks`);
+    assert.ok(proj.links.length >= 4, `${tpl.id} too few links`);
+    const sim = evaluateCustomProjectSovereignty(proj, proj.blocks[0].id, 'data_offline');
+    assert.ok(sim.sovereigntyScore >= 0 && sim.sovereigntyScore <= 100);
+    assert.ok(sim.impactedIds.length >= 1);
+  }
+
+  const parsed = parseFactoryImportText('timestamp,flow_m3,dp_bar\n2026-01-01,120,1.8\n2026-01-02,118,2.1', 'sample.csv');
+  assert.ok(parsed.headers.includes('flow_m3'));
+  assert.equal(parsed.rows.length, 2);
+});
+
+test('all 5 diagram layout modes produce zero overlapping cards and valid SVG routes', () => {
+  const graph = buildKnowledgeGraph();
+  const sub = getScenarioSubgraphIds(graph, 'SC-001');
+  const modes: DiagramLayoutType[] = ['tiered', 'spider', 'branch', 'matrix', 'flow'];
+  for (const mode of modes) {
+    const layout = computeTieredScenarioLayout(graph, sub, 0, 0, 'SC-001', mode);
+    const items = [...layout.positions.entries()];
+    assert.ok(items.length >= 4, `${mode}: too few positioned nodes`);
+    for (let i = 0; i < items.length; i++) {
+      const [idA, pA] = items[i];
+      assert.ok(Number.isFinite(pA.x) && Number.isFinite(pA.y), `${mode}: NaN pos for ${idA}`);
+      for (let j = i + 1; j < items.length; j++) {
+        const [idB, pB] = items[j];
+        const overlapX = Math.abs(pA.x - pB.x) < layout.cardWidth * 0.96;
+        const overlapY = Math.abs(pA.y - pB.y) < layout.cardHeight * 0.96;
+        assert.ok(!(overlapX && overlapY), `${mode}: card overlap between ${idA} and ${idB}`);
+      }
+    }
+    const subEdges = graph.edges.filter((e) => sub.has(e.source) && sub.has(e.target));
+    for (const e of subEdges) {
+      const route = layout.edgeRoutes.get(e.id);
+      assert.ok(route && route.d.startsWith('M') && !route.d.includes('NaN'), `${mode}: invalid edge route ${e.id}`);
+    }
+  }
+});
+
+test('universal data flow engine rolls up macro zones, expanded blocks, and isolated scenarios with stream filtering', () => {
+  const graph = buildKnowledgeGraph();
+
+  // 1) Macro zone view (root + 3 primary territories)
+  const macroIds = [ROOT_ID, 'ZONE-SHOP-FLOOR', 'ZONE-TOP-FLOOR', 'ZONE-BUSINESS'];
+  const macroFlows = buildUniversalDataFlows(graph, macroIds, { isIsolatedScenario: false });
+  assert.ok(macroFlows.arcs.length >= 2, `expected macro flow arcs, got ${macroFlows.arcs.length}`);
+  assert.ok(macroFlows.totalFlowLinks >= 10, `expected rolled-up flow links, got ${macroFlows.totalFlowLinks}`);
+  assert.ok(macroFlows.connectedNodeCount >= 2);
+  assert.ok(macroFlows.arcs.every((a) => a.isMacroZone && a.isRolledUp));
+
+  // 2) Expanded block view (zones + their direct children)
+  const expandedIds = new Set<string>(macroIds);
+  for (const n of graph.nodes) {
+    if (n.parentId && macroIds.includes(n.parentId)) expandedIds.add(n.id);
+  }
+  const blockFlows = buildUniversalDataFlows(graph, expandedIds, { isIsolatedScenario: false, maxArcs: 60 });
+  assert.ok(blockFlows.arcs.length > macroFlows.arcs.length, 'expanded view must show block-level flows beyond macro zones');
+  assert.ok(blockFlows.chains.length >= 1, 'must discover multi-variable chains across blocks');
+
+  // 3) Isolated scenario view
+  const sub = getScenarioSubgraphIds(graph, 'SC-001');
+  const scFlows = buildUniversalDataFlows(graph, sub, { isIsolatedScenario: true, maxArcs: 90 });
+  assert.ok(scFlows.arcs.length >= 3, 'isolated scenario must expose direct flow links');
+  assert.ok(scFlows.nodeStats.size >= 3, 'nodeStats must populate IN/OUT counters');
+
+  // 4) Stream filter strictly filters returned arcs
+  const telOnly = buildUniversalDataFlows(graph, sub, { isIsolatedScenario: true, streamFilter: 'telemetry' });
+  for (const arc of telOnly.arcs) {
+    assert.equal(arc.dominantStream, 'telemetry');
+  }
+
+  // 5) Every edge classifies into a valid stream
+  for (const e of graph.edges.slice(0, 120)) {
+    const st = classifyEdgeDataStream(e, graph);
+    assert.ok(['telemetry', 'transform', 'evidence', 'impact'].includes(st));
+  }
+});
+
 
 
 
