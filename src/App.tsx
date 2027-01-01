@@ -1350,6 +1350,8 @@ export default function App() {
       <CommandPalette
         open={searchOpen}
         graph={graph}
+        scenarios={activeScenarios}
+        workspaceLabel={activeIndustryWorkspace?.blueprint.shortCode ?? 'AMDK'}
         clearanceLevel={clearanceLevel}
         onSelectNode={(id) => {
           handleInspectNode(id);

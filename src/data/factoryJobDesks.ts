@@ -1,16 +1,23 @@
 export type FactoryDivision =
+  // Shop Floor (SF)
   | 'Production & Bottling'
   | 'Water Treatment & Process'
   | 'Quality & Lab (QA/QC)'
   | 'Maintenance & Reliability'
+  // Top Floor (TF)
   | 'PPIC, Warehouse & Logistics'
   | 'Utilities & EHS'
   | 'Finance & Cost Accounting'
-  | 'Executive & Data Governance';
+  | 'Executive & Data Governance'
+  // Business (BIZ)
+  | 'Sales & Key Accounts'
+  | 'Procurement & Suppliers'
+  | '3PL & Customer Claims'
+  | 'Commercial & OEM Contracts';
 
 export type ResponsibilityLevel =
-  | 'Operator'
-  | 'Technician / Analyst'
+  | 'Staff / Operator'
+  | 'Senior Staff'
   | 'Supervisor'
   | 'Assistant Manager'
   | 'Manager'
@@ -27,9 +34,24 @@ export const RESPONSIBILITY_ORDER: ResponsibilityLevel[] = [
   'Manager',
   'Assistant Manager',
   'Supervisor',
-  'Technician / Analyst',
-  'Operator',
+  'Senior Staff',
+  'Staff / Operator',
 ];
+
+export const DIVISION_ZONE_MAP: Record<FactoryDivision, 'shop_floor' | 'top_floor' | 'business'> = {
+  'Production & Bottling': 'shop_floor',
+  'Water Treatment & Process': 'shop_floor',
+  'Quality & Lab (QA/QC)': 'shop_floor',
+  'Maintenance & Reliability': 'shop_floor',
+  'PPIC, Warehouse & Logistics': 'top_floor',
+  'Utilities & EHS': 'top_floor',
+  'Finance & Cost Accounting': 'top_floor',
+  'Executive & Data Governance': 'top_floor',
+  'Sales & Key Accounts': 'business',
+  'Procurement & Suppliers': 'business',
+  '3PL & Customer Claims': 'business',
+  'Commercial & OEM Contracts': 'business',
+};
 
 export const ALL_FACTORY_DIVISIONS: FactoryDivision[] = [
   'Production & Bottling',
@@ -40,6 +62,10 @@ export const ALL_FACTORY_DIVISIONS: FactoryDivision[] = [
   'Utilities & EHS',
   'Finance & Cost Accounting',
   'Executive & Data Governance',
+  'Sales & Key Accounts',
+  'Procurement & Suppliers',
+  '3PL & Customer Claims',
+  'Commercial & OEM Contracts',
 ];
 
 export interface FactoryJobDesk {
@@ -280,7 +306,7 @@ export const FACTORY_JOB_DESKS: FactoryJobDesk[] = [
     title: 'Filling & Capping Line Operator',
     titleId: 'Operator Mesin Filling & Capping',
     division: 'Production & Bottling',
-    level: 'Operator',
+    level: 'Staff / Operator',
     tierOrder: 9,
     deptId: 'DEPT-FIL',
     reportsTo: 'Shift Production Supervisor',
@@ -341,7 +367,7 @@ export const FACTORY_JOB_DESKS: FactoryJobDesk[] = [
     title: 'Water Treatment Operator',
     titleId: 'Operator Water Treatment / RO',
     division: 'Water Treatment & Process',
-    level: 'Operator',
+    level: 'Staff / Operator',
     tierOrder: 9,
     deptId: 'DEPT-WT',
     reportsTo: 'Water Treatment Supervisor',
@@ -402,7 +428,7 @@ export const FACTORY_JOB_DESKS: FactoryJobDesk[] = [
     title: 'QC Lab Analyst / In-Line Inspector',
     titleId: 'Analis Lab QC / Inspektor In-Line',
     division: 'Quality & Lab (QA/QC)',
-    level: 'Technician / Analyst',
+    level: 'Senior Staff',
     tierOrder: 8,
     deptId: 'DEPT-QA',
     reportsTo: 'QA Supervisor',
@@ -490,7 +516,7 @@ export const FACTORY_JOB_DESKS: FactoryJobDesk[] = [
     title: 'Automation / PLC & Maintenance Technician',
     titleId: 'Teknisi Otomasi PLC & Maintenance',
     division: 'Maintenance & Reliability',
-    level: 'Technician / Analyst',
+    level: 'Senior Staff',
     tierOrder: 8,
     deptId: 'DEPT-OT',
     reportsTo: 'Maintenance Supervisor / OT Lead',

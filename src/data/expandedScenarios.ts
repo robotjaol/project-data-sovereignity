@@ -1,14 +1,15 @@
 import type { DomainClusterId, IndustrialScenario, ScenarioEngineType, ScenarioParameter, SovereigntyClass } from '../types/graph';
-import type { FactoryDivision, ResponsibilityLevel } from './factoryJobDesks';
+import { DIVISION_ZONE_MAP, type FactoryDivision, type ResponsibilityLevel } from './factoryJobDesks';
 
 export interface RoleTaggedScenarioMeta {
   division: FactoryDivision;
   responsibilityLevel: ResponsibilityLevel;
+  zone: 'shop_floor' | 'top_floor' | 'business';
 }
 
 const ROLE_RING: ResponsibilityLevel[] = [
-  'Operator',
-  'Technician / Analyst',
+  'Staff / Operator',
+  'Senior Staff',
   'Supervisor',
   'Assistant Manager',
   'Manager',
@@ -323,6 +324,111 @@ const DIVISION_TEMPLATES: DivisionTemplate[] = [
       ['Strategic Data Asset Valuation & M&A Ready', 'For CEO: turn clean operational data into durable competitive moat.', 'Enterprise Data Readiness (%)'],
     ],
   },
+  // === BUSINESS (BIZ) DIVISIONS — 10 role-tiered cases each (Staff/Operator -> CEO) ===
+  {
+    division: 'Sales & Key Accounts',
+    code: 'SLS',
+    domain: 'commercial_finance',
+    respDept: 'DEPT-SLS',
+    contribDepts: ['DEPT-LOG', 'DEPT-FIN', 'DEPT-WH'],
+    equip: ['M-TOOL'],
+    datasets: ['DS-SLS-ORD', 'DS-FIN-COST', 'DS-CUST-CMP'],
+    kpis: ['KPI-OTIF', 'KPI-COST-1K'],
+    systems: ['ERP-FIN', 'CRM-SALES'],
+    owner: 'Head of Sales & Key Accounts',
+    cls: 'Confidential Commercial',
+    engineCycle: ['cost_variance_bridge', 'logistics_delivery_delay', 'inventory_stockout_risk', 'genealogy_traceback', 'sovereignty_governance_audit'],
+    titles: [
+      ['Modern Trade Daily PO Entry Cutoff Miss', 'Why did 6 retail DC orders miss the same-day EDI upload cutoff?', 'Late PO % = Missed / Total Daily POs'],
+      ['Distributor Rebate Accrual Calculation Gap', 'Why do monthly sales rebate claims differ from ERP promo rules?', 'Rebate Drift (IDR) = Claim − Accrued'],
+      ['Key Account Fill-Rate Dip on 600mL Pack', 'Which SKU allocation rule caused modern trade DC Bekasi to run short?', 'Fill Rate % = Shipped / Ordered Cases'],
+      ['Field Sales Promo Discount Override Audit', 'Why are spot discounts exceeding approved channel margin floors?', 'Override Margin Leakage (IDR/mo)'],
+      ['Channel Price Elasticity vs Volume Growth', 'Which distributor tier responds best to 3% off-peak bundle pricing?', 'ΔVolume % / ΔPrice % by Tier'],
+      ['Regional Key Account Churn Early Warning', 'Which top 5 retail buyers reduced order cadence over the last 6 weeks?', 'Order Interval Drift (%)'],
+      ['Modern Trade Penalty Risk & SLA Protection', 'How much retailer chargeback can be avoided with 48h stock alerts?', 'Chargeback Exposure (IDR/qtr)'],
+      ['National Sales Territory Capacity Balance', 'Can current distributor network absorb +20% peak Ramadan demand?', 'Peak Demand / Depot Capacity (%)'],
+      ['Omnichannel Mix vs EBITDA Margin Bridge', 'For COO: shift volume toward direct B2B or high-velocity GT channels?', 'Net Margin per Case by Channel'],
+      ['Annual Commercial Expansion & Brand Share', 'For CEO: which 2 regions deliver highest ROIC for a new DC launch?', 'NPV / Payback by Region'],
+    ],
+  },
+  {
+    division: 'Procurement & Suppliers',
+    code: 'PRC',
+    domain: 'supply_warehouse',
+    respDept: 'DEPT-PROC',
+    contribDepts: ['DEPT-QA', 'DEPT-FIN', 'DEPT-WH'],
+    equip: ['M-TOOL'],
+    datasets: ['DS-MAT-LOT', 'DS-FIN-COST', 'DS-CUST-CMP'],
+    kpis: ['KPI-DQ-SCORE', 'KPI-COST-1K'],
+    systems: ['ERP-FIN', 'WMS-CORE'],
+    owner: 'Head of Procurement',
+    cls: 'Confidential Commercial',
+    engineCycle: ['supplier_lot_exposure', 'cost_variance_bridge', 'inventory_stockout_risk', 'genealogy_traceback', 'sovereignty_governance_audit'],
+    titles: [
+      ['Incoming Preform Goods-Receipt Qty Mismatch', 'Why do 4 supplier deliveries arrive 1.5% short vs packing list weight?', 'Receipt Gap % = (GR − DN) / DN'],
+      ['Resin & Cap Lead-Time Variance Tracker', 'Which approved vendor slipped delivery SLA twice in 30 days?', 'Avg Lead-Time Drift (days)'],
+      ['Cap Supplier Lot Defect Escalation', 'Why did PT Indo Closure Sentosa caps trigger higher torque rejects?', 'Defect PPM by Vendor Lot'],
+      ['Emergency Spot-Buy Premium Control', 'How much extra cost came from urgent air/rush resin orders?', 'Spot Premium = (Spot − Contract) × Qty'],
+      ['Dual-Sourcing Risk for Single-Vendor SKUs', 'Which packaging item faces immediate line stop if one vendor fails?', 'Single-Source Revenue at Risk (IDR)'],
+      ['Supplier Scorecard: Price vs Quality Trade-off', 'Does the cheaper preform supplier cost more once scrap is included?', 'Total Landed Cost + Scrap IDR'],
+      ['Contract Volume Rebate Utilization Review', 'Are we leaving quarterly tiered resin discounts uncollected?', 'Remaining Volume to Next Tier'],
+      ['Vendor Audit & BPOM Certification Expiry', 'Which food-contact packaging vendor cert expires within 60 days?', 'Certs Expiring ≤ 60d Count'],
+      ['Strategic Resin Hedging vs Spot Policy', 'For COO: lock 6-month PET resin contracts or stay index-linked?', 'EBITDA Sensitivity per $50/MT PET'],
+      ['Supply Resilience & Nearshoring Strategy', 'For CEO: approve secondary local mold/cap plant partnership?', 'Supply Risk Reduction vs CapEx'],
+    ],
+  },
+  {
+    division: '3PL & Customer Claims',
+    code: 'CLM',
+    domain: 'supply_warehouse',
+    respDept: 'DEPT-LOG',
+    contribDepts: ['DEPT-QA', 'DEPT-SLS', 'DEPT-FIN'],
+    equip: ['M-TOOL'],
+    datasets: ['DS-CUST-CMP', 'DS-MAT-LOT', 'DS-MES-ORD'],
+    kpis: ['KPI-OTIF', 'KPI-COMPLAINT-PPM'],
+    systems: ['WMS-CORE', 'QMS-CAPA'],
+    owner: 'Customer Service & 3PL Manager',
+    cls: 'Internal Operational',
+    engineCycle: ['logistics_delivery_delay', 'genealogy_traceback', 'cost_variance_bridge', 'water_quality_deviation', 'sovereignty_governance_audit'],
+    titles: [
+      ['3PL Proof-of-Delivery Photo & Delay Log', 'Why are 12% of distributor deliveries missing signed POD within 24h?', 'Missing POD % by Carrier'],
+      ['Crushed Carton Transit Damage Claim Check', 'Which route or truck suspension causes most outer-box claims?', 'Damage Claims / 1,000 Shipments'],
+      ['Truck Loading Dock Turnaround Bottleneck', 'Why do 3PL wingboxes wait 95 minutes past scheduled slot?', 'Dock TAT = Exit − Gate-In (min)'],
+      ['Cold/Heat Exposure Return Validation', 'Did pallet taste complaints originate from warehouse sun exposure?', 'Return Rate vs Ambient Route Temp'],
+      ['Mock Recall Traceability SLA (< 4 Hours)', 'Can team trace every pallet from a flagged batch across all 3PL hubs?', 'Elapsed Trace Time (min) vs 240m'],
+      ['Carrier OTIF Penalty & Bonus Reconciliation', 'Which freight vendor missed agreed 95% on-time arrival KPI?', 'Carrier OTIF % & Fee Adjustment'],
+      ['Distributor Credit-Note Leakage Audit', 'Are duplicate or unverified shortage credit notes being approved?', 'Unverified Claim Value (IDR/mo)'],
+      ['Reverse Logistics Gallon Return Cycle', 'Why are 19L empty gallons staying 11 days longer at depots?', 'Depot Turn Days vs Asset Cap'],
+      ['National 3PL Hub Footprint Optimization', 'For COO: consolidate 3 satellite warehouses to cut freight/case 8%?', 'Total Freight + Rent per Case'],
+      ['Zero-Recall Brand Protection Readiness', 'For CEO: certify nationwide digital lot recall before peak season?', 'Recall Readiness Score (%)'],
+    ],
+  },
+  {
+    division: 'Commercial & OEM Contracts',
+    code: 'OEM',
+    domain: 'commercial_finance',
+    respDept: 'DEPT-BOARD',
+    contribDepts: ['DEPT-FIN', 'DEPT-MAINT', 'DEPT-PROC'],
+    equip: ['M-TOOL'],
+    datasets: ['DS-FIN-COST', 'DS-GOV-AUD', 'DS-MES-ORD'],
+    kpis: ['KPI-COST-1K', 'KPI-DQ-SCORE'],
+    systems: ['ERP-FIN', 'ONTOLOGY-DB'],
+    owner: 'Commercial & Legal Director',
+    cls: 'Confidential Commercial',
+    engineCycle: ['cost_variance_bridge', 'sovereignty_governance_audit', 'maintenance_reliability', 'oee_loss_bridge', 'genealogy_traceback'],
+    titles: [
+      ['OEM Spare-Part Warranty Claim Tracking', 'Which Krones/Sidel parts failed inside warranty without refund?', 'Unclaimed Warranty Value (IDR)'],
+      ['Service SLA Contract Penalty Verification', 'Did OEM remote-support meet the 4-hour response SLA clause?', 'Breached SLA Tickets / Quarter'],
+      ['Customer Contract Price Escalation Trigger', 'Which annual buyer contracts allow fuel/resin CPI pass-through?', 'Eligible Pass-Through Revenue (IDR)'],
+      ['Machine Lease vs Buy Depreciation Check', 'Are leased utility skids costing more than direct purchase over 5 yrs?', 'NPV Lease vs Purchase Gap'],
+      ['Data Privacy (UU PDP) Vendor Addendum Check', 'Which external SaaS or 3PL contract lacks signed PDP data clauses?', 'Missing DPA Contracts Count'],
+      ['Co-Packing Private Label Margin Audit', 'Is retail private-label SKU still profitable after utility inflation?', 'Contribution Margin / Case (IDR)'],
+      ['OEM Vendor Lock-In & Export Portability', 'Can we extract raw PLC/historian tags if we switch vendors?', 'Open-Format Tag Coverage (%)'],
+      ['Insurance Renewal Risk Profile & Loss History', 'Which safety/reliability upgrades cut annual plant insurance premium?', 'Premium Savings vs Control Cost'],
+      ['Multi-Year OEM CapEx Negotiation Playbook', 'For COO: standardize spare parts across Lines 1–3 to cut inventory 22%?', 'Working Capital Release (IDR)'],
+      ['Strategic Commercial Portfolio & M&A Readiness', 'For CEO: which contract mix maximizes enterprise valuation multiple?', 'Recurring Contract Revenue (%)'],
+    ],
+  },
 ];
 
 function buildParams(engine: ScenarioEngineType, seed: number): ScenarioParameter[] {
@@ -370,6 +476,7 @@ export function buildExpandedDivisionScenarios(startNumber: number): IndustrialS
       EXPANDED_ROLE_SCENARIO_META[id] = {
         division: div.division,
         responsibilityLevel: role,
+        zone: DIVISION_ZONE_MAP[div.division],
       };
 
       out.push({
@@ -414,24 +521,33 @@ export function getScenarioRoleMeta(scenario: IndustrialScenario): RoleTaggedSce
   const cached = EXPANDED_ROLE_SCENARIO_META[scenario.id];
   if (cached) return cached;
 
-  // Infer cleanly for legacy SC-001..SC-187 scenarios
+  // Infer cleanly for legacy SC-001..SC-187 scenarios or non-AMDK industry workspaces
   const cat = scenario.category.toLowerCase();
   const title = scenario.title.toLowerCase();
   let division: FactoryDivision = 'Production & Bottling';
   if (scenario.domain === 'water_treatment' || cat.includes('water') || cat.includes('membrane') || cat.includes('ro')) division = 'Water Treatment & Process';
   else if (scenario.domain === 'quality_lab' || cat.includes('quality') || cat.includes('complaint') || cat.includes('haccp') || cat.includes('trace')) division = 'Quality & Lab (QA/QC)';
   else if (scenario.domain === 'maintenance_reliability' || cat.includes('maint') || cat.includes('spare')) division = 'Maintenance & Reliability';
+  else if (cat.includes('sales') || cat.includes('retail') || cat.includes('account') || cat.includes('tender')) division = 'Sales & Key Accounts';
+  else if (cat.includes('procure') || cat.includes('supplier') || cat.includes('vendor')) division = 'Procurement & Suppliers';
+  else if (cat.includes('claim') || cat.includes('3pl') || cat.includes('fleet') || cat.includes('cold chain')) division = '3PL & Customer Claims';
+  else if (cat.includes('oem') || cat.includes('contract') || cat.includes('warranty') || cat.includes('trading')) division = 'Commercial & OEM Contracts';
   else if (scenario.domain === 'supply_warehouse' || cat.includes('warehouse') || cat.includes('logistics') || cat.includes('inventory')) division = 'PPIC, Warehouse & Logistics';
   else if (scenario.domain === 'utilities_energy' || cat.includes('energy') || cat.includes('ehs') || cat.includes('safety')) division = 'Utilities & EHS';
   else if (scenario.domain === 'commercial_finance' || cat.includes('cost') || cat.includes('margin') || cat.includes('budget')) division = 'Finance & Cost Accounting';
   else if (scenario.domain === 'data_sovereignty' || cat.includes('governance') || cat.includes('cyber') || cat.includes('report')) division = 'Executive & Data Governance';
 
   let responsibilityLevel: ResponsibilityLevel = 'Manager';
-  if (title.includes('board') || title.includes('capex') || title.includes('buy a new')) responsibilityLevel = 'CEO';
-  else if (scenario.decisionAuthority.toLowerCase().includes('coo')) responsibilityLevel = 'COO';
+  if (cat.includes('staff / operator') || cat.includes('operator')) responsibilityLevel = 'Staff / Operator';
+  else if (cat.includes('senior staff') || cat.includes('technician') || cat.includes('analyst')) responsibilityLevel = 'Senior Staff';
+  else if (cat.includes('assistant manager')) responsibilityLevel = 'Assistant Manager';
+  else if (cat.includes('general manager')) responsibilityLevel = 'General Manager';
+  else if (cat.includes('head of factory')) responsibilityLevel = 'Head of Factory';
+  else if (cat.includes('supervisor') || title.includes('shift')) responsibilityLevel = 'Supervisor';
+  else if (cat.includes('ceo') || title.includes('board') || title.includes('capex') || title.includes('buy a new')) responsibilityLevel = 'CEO';
+  else if (cat.includes('coo') || scenario.decisionAuthority.toLowerCase().includes('coo')) responsibilityLevel = 'COO';
   else if (scenario.decisionAuthority.toLowerCase().includes('plant director') || scenario.decisionAuthority.toLowerCase().includes('head of factory')) responsibilityLevel = 'Head of Factory';
-  else if (title.includes('shift') || title.includes('operator') || cat.includes('shift')) responsibilityLevel = 'Supervisor';
-  else if (title.includes('lab') || title.includes('sensor')) responsibilityLevel = 'Technician / Analyst';
+  else if (title.includes('lab') || title.includes('sensor')) responsibilityLevel = 'Senior Staff';
 
-  return { division, responsibilityLevel };
+  return { division, responsibilityLevel, zone: DIVISION_ZONE_MAP[division] };
 }

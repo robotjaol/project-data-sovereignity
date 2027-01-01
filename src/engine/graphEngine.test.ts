@@ -464,8 +464,15 @@ test('347+ scenarios cover 20+ per division across all 8 divisions, valid job de
     const methods = getMethodsForScenario(sc);
     assert.ok(methods.length >= 3, `${sc.id} should map to >=3 analytical methods`);
   }
+  const businessDivs = new Set([
+    'Sales & Key Accounts',
+    'Procurement & Suppliers',
+    '3PL & Customer Claims',
+    'Commercial & OEM Contracts',
+  ]);
   for (const div of ALL_FACTORY_DIVISIONS) {
-    assert.ok((divCounts.get(div) ?? 0) >= 20, `division ${div} has only ${divCounts.get(div) ?? 0} scenarios`);
+    const min = businessDivs.has(div) ? 10 : 20;
+    assert.ok((divCounts.get(div) ?? 0) >= min, `division ${div} has only ${divCounts.get(div) ?? 0} scenarios (expected >=${min})`);
   }
 
   assert.ok(FACTORY_JOB_DESKS.length >= 16);
@@ -593,6 +600,33 @@ test('all 9 non-AMDK industry workspaces build full SF/TF/BIZ graphs with 250+ b
   assert.ok(tiered.positions.size >= 4, 'pharma tiered layout must position all scenario nodes');
   for (const [, p] of tiered.positions.entries()) {
     assert.ok(Number.isFinite(p.x) && Number.isFinite(p.y));
+  }
+});
+
+test('all 12 job divisions across Shop Floor, Top Floor, and Business have >= 10 scenarios spanning Staff / Operator to CEO', () => {
+  assert.equal(ALL_FACTORY_DIVISIONS.length, 12, `expected 12 divisions (4 SF, 4 TF, 4 BIZ), got ${ALL_FACTORY_DIVISIONS.length}`);
+  const counts = new Map<string, number>();
+  const zoneCounts = { shop_floor: 0, top_floor: 0, business: 0 };
+  const levelsSeen = new Set<string>();
+
+  for (const sc of INDUSTRIAL_SCENARIOS) {
+    const rm = getScenarioRoleMeta(sc);
+    counts.set(rm.division, (counts.get(rm.division) ?? 0) + 1);
+    zoneCounts[rm.zone] += 1;
+    levelsSeen.add(rm.responsibilityLevel);
+  }
+
+  assert.ok(zoneCounts.shop_floor >= 40, `shop_floor=${zoneCounts.shop_floor}`);
+  assert.ok(zoneCounts.top_floor >= 40, `top_floor=${zoneCounts.top_floor}`);
+  assert.ok(zoneCounts.business >= 40, `business=${zoneCounts.business}`);
+
+  for (const div of ALL_FACTORY_DIVISIONS) {
+    const c = counts.get(div) ?? 0;
+    assert.ok(c >= 10, `division "${div}" must have >= 10 scenarios, got ${c}`);
+  }
+
+  for (const lvl of ['Staff / Operator', 'Senior Staff', 'Supervisor', 'Assistant Manager', 'Manager', 'General Manager', 'Head of Factory', 'COO', 'CEO']) {
+    assert.ok(levelsSeen.has(lvl), `missing role level ${lvl} in scenarios`);
   }
 });
 

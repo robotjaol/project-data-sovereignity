@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Activity, ArrowRight, BookOpen, Calculator, ClipboardList, Compass, GitCompare, Layers, Play, RotateCcw, Search, X } from 'lucide-react';
 import { INDUSTRIAL_SCENARIOS } from '../data/scenarios';
-import { ALL_FACTORY_DIVISIONS, RESPONSIBILITY_ORDER } from '../data/factoryJobDesks';
+import { ALL_FACTORY_DIVISIONS, DIVISION_ZONE_MAP, RESPONSIBILITY_ORDER } from '../data/factoryJobDesks';
 import { getScenarioRoleMeta } from '../data/expandedScenarios';
 import { getMethodsForScenario } from '../engine/scenarioMethods';
 import { runScenarioCalculation } from '../engine/analyticsEngine';
@@ -75,6 +75,7 @@ export const ScenarioWorkbench: React.FC<ScenarioWorkbenchProps> = ({
   const scenarioList = useMemo(() => scenarios ?? INDUSTRIAL_SCENARIOS, [scenarios]);
   const [query, setQuery] = useState('');
   const [domainFilter, setDomainFilter] = useState<string>('all');
+  const [zoneFilter, setZoneFilter] = useState<'all' | 'shop_floor' | 'top_floor' | 'business'>('all');
   const [divisionFilter, setDivisionFilter] = useState<string>('all');
   const [levelFilter, setLevelFilter] = useState<string>('all');
   const [paramsMap, setParamsMap] = useState<Record<string, Record<string, number>>>({});
@@ -93,8 +94,9 @@ export const ScenarioWorkbench: React.FC<ScenarioWorkbenchProps> = ({
     const q = query.trim().toLowerCase();
     return scenarioList.filter((s) => {
       if (domainFilter !== 'all' && s.domain !== domainFilter) return false;
-      if (divisionFilter !== 'all' || levelFilter !== 'all') {
+      if (zoneFilter !== 'all' || divisionFilter !== 'all' || levelFilter !== 'all') {
         const rm = getScenarioRoleMeta(s);
+        if (zoneFilter !== 'all' && rm?.zone !== zoneFilter) return false;
         if (divisionFilter !== 'all' && rm?.division !== divisionFilter) return false;
         if (levelFilter !== 'all' && rm?.responsibilityLevel !== levelFilter) return false;
       }
@@ -106,7 +108,7 @@ export const ScenarioWorkbench: React.FC<ScenarioWorkbenchProps> = ({
         s.question.toLowerCase().includes(q)
       );
     });
-  }, [scenarioList, query, domainFilter, divisionFilter, levelFilter]);
+  }, [scenarioList, query, domainFilter, zoneFilter, divisionFilter, levelFilter]);
 
   const currentParams = useMemo(() => {
     const defaults: Record<string, number> = {};
@@ -180,6 +182,35 @@ export const ScenarioWorkbench: React.FC<ScenarioWorkbenchProps> = ({
               <option key={d} value={d}>{DOMAIN_LABELS[d]}</option>
             ))}
           </select>
+          <div
+            role="group"
+            aria-label="Zone filter"
+            className="mt-2 grid grid-cols-4 gap-0.5 rounded-lg bg-[#E2E8F0]/70 p-0.5"
+          >
+            {([
+              { id: 'all', label: 'All' },
+              { id: 'shop_floor', label: 'SF' },
+              { id: 'top_floor', label: 'TF' },
+              { id: 'business', label: 'BIZ' },
+            ] as const).map((z) => (
+              <button
+                key={z.id}
+                type="button"
+                data-testid={`wb-zone-${z.id}`}
+                onClick={() => {
+                  setZoneFilter(z.id);
+                  setDivisionFilter('all');
+                }}
+                className={`rounded-md py-1 text-[10.5px] font-semibold transition-all cursor-pointer ${
+                  zoneFilter === z.id
+                    ? 'bg-white text-[#0B1B34] shadow-xs'
+                    : 'text-[#64748B] hover:text-[#0B1B34]'
+                }`}
+              >
+                {z.label}
+              </button>
+            ))}
+          </div>
           <div className="mt-1.5 grid grid-cols-2 gap-1.5">
             <select
               value={divisionFilter}
@@ -188,8 +219,10 @@ export const ScenarioWorkbench: React.FC<ScenarioWorkbenchProps> = ({
               className="w-full border border-[#CBD5E1] bg-white px-1.5 py-1 text-[10.5px] text-[#334155] focus:border-[#0284C7] focus:outline-none"
             >
               <option value="all">All Divisions</option>
-              {ALL_FACTORY_DIVISIONS.map((div) => (
-                <option key={div} value={div}>{div.split(' ')[0]}</option>
+              {ALL_FACTORY_DIVISIONS.filter(
+                (div) => zoneFilter === 'all' || DIVISION_ZONE_MAP[div] === zoneFilter
+              ).map((div) => (
+                <option key={div} value={div}>{div}</option>
               ))}
             </select>
             <select
@@ -198,7 +231,7 @@ export const ScenarioWorkbench: React.FC<ScenarioWorkbenchProps> = ({
               aria-label="Filter responsibility level"
               className="w-full border border-[#CBD5E1] bg-white px-1.5 py-1 text-[10.5px] text-[#334155] focus:border-[#0284C7] focus:outline-none"
             >
-              <option value="all">All Roles</option>
+              <option value="all">All Levels</option>
               {RESPONSIBILITY_ORDER.map((lvl) => (
                 <option key={lvl} value={lvl}>{lvl}</option>
               ))}
@@ -225,7 +258,7 @@ export const ScenarioWorkbench: React.FC<ScenarioWorkbenchProps> = ({
                   {displayLevel && <span className="shrink-0 text-[9px] font-sans font-semibold text-[#7C3AED]">{displayLevel}</span>}
                 </div>
                 <div className={`mt-0.5 text-xs leading-snug ${active ? 'font-semibold text-[#0B1B34]' : 'text-[#334155]'}`}>
-                  {sc.title}
+                  {sc.title.replace(/^\[[^\]]+\]\s*/, '')}
                 </div>
               </button>
             );

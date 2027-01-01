@@ -70,7 +70,7 @@ const SCENARIO_ARCHETYPES: {
 }[] = [
   {
     label: 'Real-Time Signal Drift & Alarm Check',
-    level: 'Operator',
+    level: 'Staff / Operator',
     engineIdx: 0,
     questionTpl: (_d, a, s, k) => `Why did ${s} drift beyond limit on ${a}, putting ${k} at immediate risk?`,
     triggerTpl: (s) => `${s} exceeds warning band for 3 consecutive shifts`,
@@ -82,7 +82,7 @@ const SCENARIO_ARCHETYPES: {
   },
   {
     label: 'Equipment Efficiency & Loss Bridge',
-    level: 'Operator',
+    level: 'Staff / Operator',
     engineIdx: 1,
     questionTpl: (_d, a, s, k) => `Which micro-stops and speed losses on ${a} explain the gap in ${k} (${s})?`,
     triggerTpl: (s) => `Shift output drops > 4% vs baseline on ${s}`,
@@ -94,7 +94,7 @@ const SCENARIO_ARCHETYPES: {
   },
   {
     label: 'Sensor vs Manual Log Reconciliation',
-    level: 'Technician / Analyst',
+    level: 'Senior Staff',
     engineIdx: 6,
     questionTpl: (d, a, s) => `Why do automated ${s} readings on ${a} disagree with manual ${d} logbooks?`,
     triggerTpl: (s) => `Mismatch > 2% between digital tag ${s} and QC clipboard`,
